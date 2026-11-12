@@ -1,0 +1,250 @@
+//! A local MCP server over stdio, so an agent can read recorded calls directly
+//! instead of having transcripts pasted in. Started as `Fono --mcp` by the
+//! agent; it opens no window and reads the same folders the app writes.
+//!
+//! Everything stays on this Mac: the server only reads and renames calls in
+//! ~/Documents/Fono. It cannot record, delete, or reach the network.
+
+use std::io::{BufRead, Write};
+
+use serde_json::{json, Value};
+
+use crate::{format, store};
+
+const INSTRUCTIONS: &str = "Fono holds the owner's recorded calls, transcribed with speakers. \
+Use search_calls to find a call by topic, person, or words said; list_calls for the most recent ones; \
+get_transcript for the full text (pass \"latest\" for the newest call). Speaker 0 on the microphone is the owner; \
+others start as Speaker 1, 2, and so on until renamed. When the transcript makes it clear who a speaker is, \
+offer to name them with rename_speaker. These are private conversations: summarise or quote them for the owner, \
+and do not paste them anywhere else unless asked.";
+
+fn tools() -> Value {
+    json!([
+        {
+            "name": "list_calls",
+            "description": "The most recent recorded calls, newest first: id, title, date, length, status, and who spoke.",
+            "inputSchema": { "type": "object", "properties": {
+                "limit": { "type": "integer", "minimum": 1, "maximum": 200, "description": "How many calls (default 20)." }
+            }},
+            "annotations": { "readOnlyHint": true }
+        },
+        {
+            "name": "search_calls",
+            "description": "Find calls by words in the title, a speaker's name, or anything said. Every word of the query must appear. Returns matching calls with a snippet.",
+            "inputSchema": { "type": "object", "required": ["query"], "properties": {
+                "query": { "type": "string", "description": "Words to look for, e.g. \"pricing Acme\"." },
+                "limit": { "type": "integer", "minimum": 1, "maximum": 100, "description": "Most results to return (default 20)." }
+            }},
+            "annotations": { "readOnlyHint": true }
+        },
+        {
+            "name": "get_transcript",
+            "description": "The full transcript of one call, one line per turn as [mm:ss] Speaker: text, with a header and the speaker list.",
+            "inputSchema": { "type": "object", "required": ["id"], "properties": {
+                "id": { "type": "string", "description": "A call id from list_calls or search_calls, or \"latest\"." }
+            }},
+            "annotations": { "readOnlyHint": true }
+        },
+        {
+            "name": "rename_speaker",
+            "description": "Give a speaker in one call a real name, e.g. Speaker 1 becomes John. Shows in the app and in later transcripts.",
+            "inputSchema": { "type": "object", "required": ["id", "speaker", "name"], "properties": {
+                "id": { "type": "string", "description": "The call id, or \"latest\"." },
+                "speaker": { "type": "string", "description": "The speaker as the transcript shows them now, e.g. \"Speaker 1\"." },
+                "name": { "type": "string", "description": "The new name. Empty restores the default." }
+            }},
+            "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true }
+        },
+        {
+            "name": "rename_call",
+            "description": "Change a call's title, e.g. to the company or topic it was about.",
+            "inputSchema": { "type": "object", "required": ["id", "title"], "properties": {
+                "id": { "type": "string", "description": "The call id, or \"latest\"." },
+                "title": { "type": "string" }
+            }},
+            "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true }
+        }
+    ])
+}
+
+fn me() -> String {
+    store::load_settings(&store::config_dir()).name
+}
+
+fn resolve(id: &str) -> Result<String, String> {
+    if id == "latest" {
+        return store::list()
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .find(|c| c.status == store::Status::Ready)
+            .map(|c| c.id)
+            .ok_or_else(|| "No transcribed calls yet.".to_string());
+    }
+    store::load(id).map(|c| c.id).map_err(|_| format!("No call with id \"{id}\". Use list_calls or search_calls to find one."))
+}
+
+fn summary_line(call: &store::Call, me: &str) -> String {
+    let speakers = format::speakers(call, &store::transcript(&call.id), me).into_iter().map(|(_, n)| n).collect::<Vec<_>>();
+    let mut line = format!("- {} | id: {} | {}", call.title, call.id, format::when(call));
+    let length = format::duration(call.duration_secs);
+    if !length.is_empty() {
+        line.push_str(&format!(" | {length}"));
+    }
+    match call.status {
+        store::Status::Ready => {}
+        other => line.push_str(&format!(" | {}", serde_json::to_value(other).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default())),
+    }
+    if !speakers.is_empty() {
+        line.push_str(&format!(" | speakers: {}", speakers.join(", ")));
+    }
+    line
+}
+
+fn call_tool(name: &str, args: &Value) -> Result<String, String> {
+    let me = me();
+    let limit = |default: usize| args.get("limit").and_then(Value::as_u64).map(|n| n as usize).unwrap_or(default);
+    let text = |key: &str| args.get(key).and_then(Value::as_str).map(str::to_string).ok_or_else(|| format!("Missing \"{key}\"."));
+
+    match name {
+        "list_calls" => {
+            let calls = store::list().map_err(|e| e.to_string())?;
+            if calls.is_empty() {
+                return Ok("No calls recorded yet.".into());
+            }
+            Ok(calls.iter().take(limit(20)).map(|c| summary_line(c, &me)).collect::<Vec<_>>().join("\n"))
+        }
+        "search_calls" => {
+            let query = text("query")?;
+            let hits = store::search(&query, &me).map_err(|e| e.to_string())?;
+            if hits.is_empty() {
+                return Ok(format!("No calls mention \"{query}\"."));
+            }
+            Ok(hits
+                .iter()
+                .take(limit(20))
+                .map(|h| match &h.snippet {
+                    Some(s) => format!("{}\n  \"{}\"", summary_line(&h.call, &me), s),
+                    None => summary_line(&h.call, &me),
+                })
+                .collect::<Vec<_>>()
+                .join("\n"))
+        }
+        "get_transcript" => {
+            let id = resolve(&text("id")?)?;
+            let call = store::load(&id).map_err(|e| e.to_string())?;
+            let utterances = store::transcript(&id);
+            if utterances.is_empty() {
+                return Ok(match call.status {
+                    store::Status::Recording => "This call is still being recorded.".into(),
+                    store::Status::Saving | store::Status::Transcribing => "This call is being transcribed; try again in a moment.".into(),
+                    store::Status::Failed => format!("This call has no transcript: {}", call.error.unwrap_or_default()),
+                    store::Status::Ready => "Nothing was said loudly enough to transcribe in this call.".into(),
+                });
+            }
+            let speakers = format::speakers(&call, &utterances, &me).into_iter().map(|(_, n)| n).collect::<Vec<_>>().join(", ");
+            Ok(format!("id: {id}\nspeakers: {speakers}\n\n{}", format::transcript_text(&call, &utterances, &me)))
+        }
+        "rename_speaker" => {
+            let id = resolve(&text("id")?)?;
+            let wanted = text("speaker")?;
+            let name = text("name")?.trim().to_string();
+            let call = store::load(&id).map_err(|e| e.to_string())?;
+            let speakers = format::speakers(&call, &store::transcript(&id), &me);
+            let key = speakers
+                .iter()
+                .find(|(key, current)| current.eq_ignore_ascii_case(wanted.trim()) || key == wanted.trim())
+                .map(|(key, _)| key.clone())
+                .ok_or_else(|| format!("No speaker \"{wanted}\" in this call. Speakers: {}", speakers.iter().map(|(_, n)| n.as_str()).collect::<Vec<_>>().join(", ")))?;
+            store::update(&id, |c| {
+                if name.is_empty() {
+                    c.speakers.remove(&key);
+                } else {
+                    c.speakers.insert(key, name.clone());
+                }
+            })
+            .map_err(|e| e.to_string())?;
+            Ok(if name.is_empty() { format!("{wanted} is back to the default name.") } else { format!("{wanted} is now {name}.") })
+        }
+        "rename_call" => {
+            let id = resolve(&text("id")?)?;
+            let title = text("title")?.trim().to_string();
+            if title.is_empty() {
+                return Err("The title is empty.".into());
+            }
+            store::update(&id, |c| c.title = title.clone()).map_err(|e| e.to_string())?;
+            Ok(format!("Renamed to \"{title}\"."))
+        }
+        other => Err(format!("Unknown tool {other}")),
+    }
+}
+
+fn respond(id: Value, result: Value) -> Value {
+    json!({ "jsonrpc": "2.0", "id": id, "result": result })
+}
+
+/// Handles one JSON-RPC message; None for notifications, which get no reply.
+pub fn handle(message: &Value) -> Option<Value> {
+    let id = message.get("id").cloned()?;
+    let method = message.get("method").and_then(Value::as_str).unwrap_or("");
+    let params = message.get("params").cloned().unwrap_or(Value::Null);
+    Some(match method {
+        "initialize" => {
+            let version = params.get("protocolVersion").and_then(Value::as_str).unwrap_or("2025-06-18");
+            respond(
+                id,
+                json!({
+                    "protocolVersion": version,
+                    "capabilities": { "tools": {} },
+                    "serverInfo": { "name": "fono", "title": "Fono", "version": env!("CARGO_PKG_VERSION") },
+                    "instructions": INSTRUCTIONS
+                }),
+            )
+        }
+        "ping" => respond(id, json!({})),
+        "tools/list" => respond(id, json!({ "tools": tools() })),
+        "tools/call" => {
+            let name = params.get("name").and_then(Value::as_str).unwrap_or("");
+            let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
+            match call_tool(name, &args) {
+                Ok(text) => respond(id, json!({ "content": [{ "type": "text", "text": text }] })),
+                Err(text) => respond(id, json!({ "content": [{ "type": "text", "text": text }], "isError": true })),
+            }
+        }
+        _ => json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32601, "message": format!("Method not found: {method}") } }),
+    })
+}
+
+pub fn run() {
+    let stdin = std::io::stdin();
+    let mut stdout = std::io::stdout();
+    for line in stdin.lock().lines() {
+        let Ok(line) = line else { break };
+        if line.trim().is_empty() {
+            continue;
+        }
+        let reply = match serde_json::from_str::<Value>(&line) {
+            Ok(message) => handle(&message),
+            Err(e) => Some(json!({ "jsonrpc": "2.0", "id": null, "error": { "code": -32700, "message": e.to_string() } })),
+        };
+        if let Some(reply) = reply {
+            let _ = writeln!(stdout, "{reply}");
+            let _ = stdout.flush();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn initialize_and_list_tools() {
+        let init = handle(&json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}})).unwrap();
+        assert_eq!(init["result"]["serverInfo"]["name"], "fono");
+        assert!(handle(&json!({"jsonrpc":"2.0","method":"notifications/initialized"})).is_none());
+        let tools = handle(&json!({"jsonrpc":"2.0","id":2,"method":"tools/list"})).unwrap();
+        assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 5);
+        let bad = handle(&json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_transcript","arguments":{"id":"../etc"}}})).unwrap();
+        assert_eq!(bad["result"]["isError"], true);
+    }
+}

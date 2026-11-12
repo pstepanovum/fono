@@ -17,6 +17,8 @@ export type Call = {
 
 export type Utterance = { start: number; end: number; channel: number; speaker: number; text: string };
 
+export type Hit = Call & { snippet?: string | null };
+
 export type CallDetail = Call & { utterances: Utterance[]; folder: string };
 
 export type Settings = { name: string; language: string };
@@ -46,6 +48,7 @@ export const api = {
   stop: () => invoke<Call | null>("stop_recording"),
   live: () => invoke<Live | null>("recording_status"),
   list: () => invoke<Call[]>("list_calls"),
+  search: (query: string) => invoke<Hit[]>("search_calls", { query }),
   get: (id: string) => invoke<CallDetail>("get_call", { id }),
   rename: (id: string, title: string) => invoke<Call>("rename_call", { id, title }),
   renameSpeaker: (id: string, key: string, name: string) => invoke<Call>("rename_speaker", { id, key, name }),

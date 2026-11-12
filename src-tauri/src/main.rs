@@ -2,5 +2,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-  fono_lib::run();
+    // `Fono --mcp` is the local MCP server an agent starts over stdio; no window opens.
+    if std::env::args().any(|arg| arg == "--mcp") {
+        fono_lib::mcp::run();
+        return;
+    }
+    fono_lib::run();
 }

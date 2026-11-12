@@ -1,32 +1,26 @@
-# React + TypeScript + Vite
+# Fono
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+Record a call on your Mac, get the transcript with every speaker.
 
-Currently, two official plugins are available:
+- **Record** (or ⌥⌘R from any app) captures your microphone and the Mac's own sound as two channels. No OBS, no virtual audio driver: the system sound comes from a Core Audio process tap (macOS 14.2+).
+- **Stop** saves a stereo FLAC to `~/Documents/Fono/<date>/` and sends it to Deepgram (Nova-3, per-channel transcription plus speaker separation). You are always the microphone channel; everyone else is Speaker 1, 2, … until renamed.
+- **Copy transcript** gives `[mm:ss] Name: text` per turn. **Search** (⌘F) looks through titles, speaker names and every transcript.
+- The Deepgram key lives in the macOS Keychain.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## MCP
 
-## React Compiler
+`Fono --mcp` is a local stdio MCP server over the same folders (list, search, read transcripts, rename speakers and calls). It opens no window and has no network access.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `oxlint-tsgolint` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+```
+claude mcp add --scope user fono -- /Applications/Fono.app/Contents/MacOS/fono --mcp
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+## Develop
+
+```
+npm install
+npm run tauri dev        # the app
+npx vite                 # the UI alone in a browser, on sample data
+cd src-tauri && cargo test
+npx tauri build --bundles app
+```

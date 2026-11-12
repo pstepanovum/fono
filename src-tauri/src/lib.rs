@@ -1,5 +1,7 @@
 mod audio;
 mod deepgram;
+mod format;
+pub mod mcp;
 mod store;
 
 use std::path::PathBuf;
@@ -9,6 +11,7 @@ use serde::Serialize;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
+
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
 use store::{Call, CallDetail, Settings, Status};
@@ -33,8 +36,8 @@ fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
 
-fn config_dir(app: &AppHandle) -> PathBuf {
-    app.path().app_config_dir().unwrap_or_else(|_| std::env::temp_dir().join("fono"))
+fn config_dir(_app: &AppHandle) -> PathBuf {
+    store::config_dir()
 }
 
 fn changed(app: &AppHandle) {
@@ -258,6 +261,12 @@ fn list_calls() -> CmdResult<Vec<Call>> {
 }
 
 #[tauri::command]
+fn search_calls(app: AppHandle, query: String) -> CmdResult<Vec<store::Hit>> {
+    let me = store::load_settings(&config_dir(&app)).name;
+    store::search(&query, &me).map_err(err)
+}
+
+#[tauri::command]
 fn get_call(id: String) -> CmdResult<CallDetail> {
     store::detail(&id).map_err(err)
 }
@@ -384,6 +393,7 @@ pub fn run() {
             stop_recording,
             recording_status,
             list_calls,
+            search_calls,
             get_call,
             rename_call,
             rename_speaker,

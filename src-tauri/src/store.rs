@@ -220,3 +220,54 @@ pub fn delete_api_key() -> Result<()> {
         Err(e) => Err(e.into()),
     }
 }
+
+/// Where settings live; the same folder Tauri uses for the app, so the MCP server reads the same name and language.
+pub fn config_dir() -> PathBuf {
+    dirs::config_dir().unwrap_or_else(std::env::temp_dir).join("dev.pstepanov.fono")
+}
+
+pub fn transcript(id: &str) -> Vec<Utterance> {
+    folder(id)
+        .ok()
+        .and_then(|dir| std::fs::read(dir.join("transcript.json")).ok())
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Hit {
+    #[serde(flatten)]
+    pub call: Call,
+    /// Where the words were found in the transcript, if not only in the title.
+    pub snippet: Option<String>,
+}
+
+/// Calls where every word of the query appears in the title, a speaker's name, or the transcript.
+/// Newest first, like the list.
+pub fn search(query: &str, me: &str) -> Result<Vec<Hit>> {
+    let terms: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+    if terms.is_empty() {
+        return Ok(list()?.into_iter().map(|call| Hit { call, snippet: None }).collect());
+    }
+    let mut hits = Vec::new();
+    for call in list()? {
+        let utterances = transcript(&call.id);
+        let names: Vec<String> = crate::format::speakers(&call, &utterances, me).into_iter().map(|(_, n)| n.to_lowercase()).collect();
+        let title = call.title.to_lowercase();
+        let found = |term: &String| {
+            title.contains(term.as_str()) || names.iter().any(|n| n.contains(term.as_str())) || utterances.iter().any(|u| u.text.to_lowercase().contains(term.as_str()))
+        };
+        if !terms.iter().all(found) {
+            continue;
+        }
+        // The snippet shows the whole phrase if it occurs, otherwise the first word that does.
+        let phrase = terms.join(" ");
+        let snippet = utterances
+            .iter()
+            .find_map(|u| crate::format::snippet(&u.text, &phrase, 48))
+            .or_else(|| terms.iter().find_map(|t| utterances.iter().find_map(|u| crate::format::snippet(&u.text, t, 48))));
+        hits.push(Hit { call, snippet });
+    }
+    Ok(hits)
+}

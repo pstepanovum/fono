@@ -12,10 +12,12 @@ import {
   Stop,
   Trash,
   Warning,
+  MagnifyingGlass,
+  X,
 } from "@phosphor-icons/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { api, on, type Call, type CallDetail, type Live, type Overview, type Settings } from "./api";
+import { api, on, type Hit, type Call, type CallDetail, type Live, type Overview, type Settings } from "./api";
 import { blocks, clock, duration, speakerColor, speakerName, speakersOf, toText, when } from "./transcript";
 
 type View = { kind: "call"; id: string } | { kind: "settings" } | { kind: "home" };
@@ -47,6 +49,39 @@ export default function App() {
   const [live, setLive] = useState<Live | null>(null);
   const [toast, setToast] = useState<Toast>(null);
   const [revision, setRevision] = useState(0);
+  const [query, setQuery] = useState("");
+  const [hits, setHits] = useState<Hit[] | null>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+
+  // Search runs in the core over titles, speaker names and every transcript; a short pause avoids a search per keystroke.
+  useEffect(() => {
+    const q = query.trim();
+    if (!q) {
+      setHits(null);
+      return;
+    }
+    let alive = true;
+    const t = setTimeout(() => {
+      api.search(q).then((found) => alive && setHits(found));
+    }, 120);
+    return () => {
+      alive = false;
+      clearTimeout(t);
+    };
+  }, [query, revision]);
+
+  // ⌘F jumps to search from anywhere in the window; Escape clears it.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey && e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        searchRef.current?.focus();
+        searchRef.current?.select();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   const say = useCallback<Say>((text, tone = "good") => setToast({ text, tone }), []);
 
@@ -146,20 +181,54 @@ export default function App() {
           )}
         </div>
 
-        <div className="section-label">Calls</div>
+        <div className="search">
+          <MagnifyingGlass size={15} className="search-icon" />
+          <input
+            ref={searchRef}
+            className="search-input"
+            placeholder="Search calls"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                setQuery("");
+                e.currentTarget.blur();
+              }
+              if (e.key === "Enter" && hits?.[0]) setView({ kind: "call", id: hits[0].id });
+            }}
+            spellCheck={false}
+          />
+          {query ? (
+            <button className="search-clear" title="Clear" onClick={() => setQuery("")}>
+              <X size={12} weight="bold" />
+            </button>
+          ) : (
+            <span className="search-kbd">⌘F</span>
+          )}
+        </div>
+
+        <div className="section-label">{hits ? (hits.length === 1 ? "1 result" : `${hits.length} results`) : "Calls"}</div>
         <div className="calls">
-          {calls.length === 0 ? <div className="no-calls">Your recorded calls will appear here.</div> : null}
-          {calls.map((call) => (
+          {!hits && calls.length === 0 ? <div className="no-calls">Your recorded calls will appear here.</div> : null}
+          {hits && hits.length === 0 ? <div className="no-calls">Nothing matches “{query.trim()}”.</div> : null}
+          {(hits ?? (calls as Hit[])).map((call) => (
             <button
               key={call.id}
               className={`call-item ${view.kind === "call" && view.id === call.id ? "active" : ""}`}
               onClick={() => setView({ kind: "call", id: call.id })}
             >
-              <div className="call-title">{call.title}</div>
+              <div className="call-title">
+                <Marked text={call.title} query={hits ? query : ""} />
+              </div>
               <div className="call-meta">
                 <span>{[when(call.createdAt), duration(call.durationSecs)].filter(Boolean).join(" · ")}</span>
                 <StatusChip status={call.status} />
               </div>
+              {call.snippet ? (
+                <div className="call-snippet">
+                  <Marked text={call.snippet} query={query} />
+                </div>
+              ) : null}
             </button>
           ))}
         </div>
@@ -194,6 +263,7 @@ export default function App() {
                 me={overview.settings.name}
                 live={live?.callId === view.id ? live : null}
                 revision={revision}
+                query={hits ? query : ""}
                 hasKey={overview.hasKey}
                 say={say}
                 onGone={goHome}
@@ -273,12 +343,13 @@ function CallView(props: {
   me: string;
   live: Live | null;
   revision: number;
+  query: string;
   hasKey: boolean;
   say: Say;
   onGone: () => void;
   onSettings: () => void;
 }) {
-  const { id, me, live, revision, hasKey, say, onGone, onSettings } = props;
+  const { id, me, live, revision, query, hasKey, say, onGone, onSettings } = props;
   const [call, setCall] = useState<CallDetail | null>(null);
   const [title, setTitle] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
@@ -473,13 +544,31 @@ function CallView(props: {
                   <div className="turn-name" style={{ color: speakerColor(turn.key) }}>
                     {speakerName(call, turn.key, me)}
                   </div>
-                  <div className="turn-text">{turn.text}</div>
+                  <div className="turn-text">
+                    <Marked text={turn.text} query={query} />
+                  </div>
                 </div>
               </div>
             ))}
           </div>
         </>
       )}
+    </>
+  );
+}
+
+/** Highlights every word of the search query inside a piece of text. */
+function Marked({ text, query }: { text: string; query: string }) {
+  const terms = query
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  if (terms.length === 0) return <>{text}</>;
+  const parts = text.split(new RegExp(`(${terms.join("|")})`, "gi"));
+  return (
+    <>
+      {parts.map((part, i) => (i % 2 === 1 ? <mark key={i}>{part}</mark> : part))}
     </>
   );
 }

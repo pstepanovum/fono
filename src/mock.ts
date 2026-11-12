@@ -45,6 +45,12 @@ export async function invoke(cmd: string, _args?: unknown): Promise<unknown> {
       return scene === "recording"
         ? [{ id: "live", title: "Call, Nov 12, 3:41 PM", createdAt: new Date(started).toISOString(), durationSecs: 0, status: "recording", speakers: {} }, ...calls]
         : calls;
+    case "search_calls": {
+      const q = String((_args as { query: string }).query).toLowerCase();
+      return calls
+        .filter((c) => c.title.toLowerCase().includes(q) || (c.id === "sample" && sample.utterances.some((u) => u.text.toLowerCase().includes(q))))
+        .map((c) => ({ ...c, snippet: c.id === "sample" ? sample.utterances.find((u) => u.text.toLowerCase().includes(q))?.text ?? null : null }));
+    }
     case "get_call":
       return sample;
     case "recording_status": {
