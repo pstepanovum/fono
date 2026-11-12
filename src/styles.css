@@ -551,6 +551,11 @@ mark {
   justify-content: flex-start;
 }
 
+.sidebar-foot .btn.icon {
+  flex: none;
+  justify-content: center;
+}
+
 .no-calls {
   padding: 18px 12px;
   font-size: 13px;
@@ -578,8 +583,40 @@ mark {
   -webkit-user-select: text;
 }
 
-.title-input:focus {
-  box-shadow: 0 1px 0 var(--accent);
+.title-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 -10px;
+  padding: 4px 10px;
+  border-radius: var(--radius);
+  cursor: text;
+  transition: background 120ms;
+}
+
+.title-wrap:hover {
+  background: var(--hover);
+}
+
+.title-wrap:focus-within {
+  background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.title-pen {
+  flex: none;
+  color: var(--faint);
+  opacity: 0;
+  transition: opacity 120ms;
+}
+
+.title-wrap:hover .title-pen {
+  opacity: 1;
+}
+
+.title-wrap:focus-within .title-pen {
+  opacity: 0;
 }
 
 .meta {
@@ -978,4 +1015,78 @@ a:hover {
   border: 3px solid transparent;
   border-radius: 6px;
   background: var(--line-strong) padding-box;
+}
+
+/* ---------- Audio check and alarm ---------- */
+
+.check {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+}
+
+.check-rows {
+  display: grid;
+  gap: 6px;
+}
+
+.check-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+}
+
+.check-row.ok svg {
+  color: var(--accent);
+}
+
+.check-row.bad {
+  color: var(--rec);
+}
+
+.empty-check {
+  display: flex;
+  justify-content: center;
+  margin-top: 26px;
+}
+
+.empty-check .check {
+  justify-items: center;
+}
+
+.alarm {
+  display: grid;
+  gap: 6px;
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: var(--radius);
+  background: var(--rec-soft);
+  color: var(--text);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.alarm strong {
+  color: var(--rec);
+  font-size: 13px;
+}
+
+.alarm .btn {
+  justify-self: start;
+  height: 28px;
+  margin-top: 4px;
+  font-size: 12px;
+}
+
+.link {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+}
+
+.link:hover {
+  text-decoration: underline;
 }

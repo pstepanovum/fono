@@ -25,7 +25,9 @@ export type Settings = { name: string; language: string };
 
 export type Overview = { hasKey: boolean; settings: Settings; folder: string; recordingCall: string | null };
 
-export type Live = { callId: string; elapsedSecs: number; mic: number; system: number; systemOk: boolean };
+export type Live = { callId: string; elapsedSecs: number; mic: number; system: number; systemSilent: boolean; systemDown: boolean };
+
+export type Check = { systemOk: boolean; micOk: boolean; systemPeak: number; micPeak: number; output: string; microphone: string; error?: string | null };
 
 const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
@@ -54,5 +56,7 @@ export const api = {
   renameSpeaker: (id: string, key: string, name: string) => invoke<Call>("rename_speaker", { id, key, name }),
   remove: (id: string) => invoke<void>("delete_call", { id }),
   retranscribe: (id: string) => invoke<void>("retranscribe", { id }),
+  checkAudio: () => invoke<Check>("check_audio"),
+  openPrivacy: () => invoke<void>("open_privacy"),
   reveal: (id?: string) => invoke<void>("reveal", { id: id ?? null }),
 };

@@ -33,8 +33,8 @@ const calls: Call[] = [
 const overview: Overview = {
   hasKey: scene !== "setup",
   settings: { name: "Pavel", language: "en" },
-  folder: "/Users/you/Documents/Fono",
-  recordingCall: scene === "recording" ? "live" : null,
+  folder: "~/Library/Application Support/dev.pstepanov.fono/Calls",
+  recordingCall: scene === "recording" || scene === "silent" ? "live" : null,
 };
 
 export async function invoke(cmd: string, _args?: unknown): Promise<unknown> {
@@ -42,7 +42,7 @@ export async function invoke(cmd: string, _args?: unknown): Promise<unknown> {
     case "overview":
       return overview;
     case "list_calls":
-      return scene === "recording"
+      return scene === "recording" || scene === "silent"
         ? [{ id: "live", title: "Call, Nov 12, 3:41 PM", createdAt: new Date(started).toISOString(), durationSecs: 0, status: "recording", speakers: {} }, ...calls]
         : calls;
     case "search_calls": {
@@ -60,10 +60,14 @@ export async function invoke(cmd: string, _args?: unknown): Promise<unknown> {
         elapsedSecs: (Date.now() - started) / 1000,
         mic: Math.abs(Math.sin(t * 3.1)) * 0.35,
         system: Math.abs(Math.sin(t * 2.3 + 1)) * 0.25,
-        systemOk: true,
+        systemSilent: scene === "silent",
+        systemDown: false,
       };
       return live;
     }
+    case "check_audio":
+      await new Promise((r) => setTimeout(r, 1500));
+      return { systemOk: true, micOk: true, systemPeak: 0.4, micPeak: 0.1, output: "External Headphones", microphone: "External Microphone" };
     default:
       return null;
   }

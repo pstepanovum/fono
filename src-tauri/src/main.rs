@@ -7,5 +7,13 @@ fn main() {
         fono_lib::mcp::run();
         return;
     }
+    if std::env::args().any(|arg| arg == "--record-test") {
+        fono_lib::record_test_cli();
+        return;
+    }
+    if std::env::args().any(|arg| arg == "--check") {
+        fono_lib::check_cli();
+        return;
+    }
     fono_lib::run();
 }

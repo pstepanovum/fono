@@ -1,56 +1,33 @@
-//! Recording a call: the microphone (you) and the Mac's own sound output (everyone
-//! else) are captured as two separate tracks, each downmixed to mono and resampled
-//! to 16 kHz, then joined into one stereo FLAC: left is you, right is them.
+//! Recording a call: the microphone (you) and the Mac's own sound (everyone
+//! else) are captured as two separate tracks, each downmixed to mono and
+//! resampled to 16 kHz, then joined into one stereo FLAC: left is you, right is them.
 //!
-//! The system sound comes from a Core Audio process tap on the default output
-//! device (macOS 14.2 and later, through cpal's loopback support), so no virtual
-//! audio driver or OBS scene is needed. macOS asks once for "System Audio
-//! Recording" permission.
+//! The system sound comes from a global Core Audio tap (`systap.rs`), so it
+//! does not depend on which device Meet or Zoom plays to. A monitor thread keeps
+//! both captures alive for the whole call: when the output or input device
+//! changes (headphones in or out), it rebuilds that capture and pads the gap
+//! with silence so the two channels stay in step. It also raises an alarm when
+//! other apps are playing sound but the system channel hears pure silence.
 
 use std::fs::File;
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Context, Result};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, Sample, SampleFormat, SizedSample};
 
+use crate::systap::{self, SystemTap};
+
 pub const TARGET_RATE: u32 = 16_000;
 
-/// Peak level of each track since it was last read, as f32 bits, for the meters.
-#[derive(Default)]
-pub struct Levels {
-    pub mic: AtomicU32,
-    pub system: AtomicU32,
-}
-
-impl Levels {
-    fn slot(&self, track: Track) -> &AtomicU32 {
-        match track {
-            Track::Mic => &self.mic,
-            Track::System => &self.system,
-        }
-    }
-    /// Reads and resets a meter.
-    pub fn take(&self, track: Track) -> f32 {
-        f32::from_bits(self.slot(track).swap(0, Ordering::Relaxed))
-    }
-    fn bump(&self, track: Track, peak: f32) {
-        let slot = self.slot(track);
-        let mut current = slot.load(Ordering::Relaxed);
-        while f32::from_bits(current) < peak {
-            match slot.compare_exchange_weak(current, peak.to_bits(), Ordering::Relaxed, Ordering::Relaxed) {
-                Ok(_) => break,
-                Err(seen) => current = seen,
-            }
-        }
-    }
-}
+/// Seconds of pure silence on the system channel, while another app is playing sound, before the alarm.
+const SILENCE_ALARM_SECS: f64 = 12.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Track {
@@ -58,116 +35,299 @@ pub enum Track {
     System,
 }
 
-/// One running capture: the stream feeding a writer thread.
-struct Capture {
-    _stream: cpal::Stream,
-    writer: JoinHandle<Result<u64>>,
-    path: PathBuf,
-    device: String,
+/// Peak level of each track: one pair for the meters (read by the window) and one
+/// for the monitor's silence check, so the two readers never steal from each other.
+#[derive(Default)]
+pub struct Levels {
+    mic: AtomicU32,
+    system: AtomicU32,
+    system_watch: AtomicU32,
+}
+
+fn raise(slot: &AtomicU32, peak: f32) {
+    let mut current = slot.load(Ordering::Relaxed);
+    while f32::from_bits(current) < peak {
+        match slot.compare_exchange_weak(current, peak.to_bits(), Ordering::Relaxed, Ordering::Relaxed) {
+            Ok(_) => break,
+            Err(seen) => current = seen,
+        }
+    }
+}
+
+impl Levels {
+    /// Reads and resets a meter.
+    pub fn take(&self, track: Track) -> f32 {
+        let slot = match track {
+            Track::Mic => &self.mic,
+            Track::System => &self.system,
+        };
+        f32::from_bits(slot.swap(0, Ordering::Relaxed))
+    }
+    pub fn bump(&self, track: Track, peak: f32) {
+        match track {
+            Track::Mic => raise(&self.mic, peak),
+            Track::System => {
+                raise(&self.system, peak);
+                raise(&self.system_watch, peak);
+            }
+        }
+    }
+    fn take_watch(&self) -> f32 {
+        f32::from_bits(self.system_watch.swap(0, Ordering::Relaxed))
+    }
+}
+
+/// What a writer thread receives.
+pub enum Msg {
+    Samples(Vec<f32>),
+    /// The source changed and now delivers at this rate.
+    Rate(u32),
+    /// Pad with silence up to this many 16 kHz frames, to cover a gap.
+    PadTo(u64),
+}
+
+/// State shared between the recording, its monitor thread, and the window.
+#[derive(Default)]
+pub struct Health {
+    /// Other apps are playing sound but the system channel has heard nothing.
+    pub system_silent: AtomicBool,
+    /// The system capture could not be started (or restarted) at all.
+    pub system_down: AtomicBool,
+    pub notes: Mutex<Vec<String>>,
+    stop: AtomicBool,
+}
+
+impl Health {
+    fn note(&self, text: impl Into<String>) {
+        let mut notes = self.notes.lock().unwrap();
+        let text = text.into();
+        if !notes.contains(&text) {
+            notes.push(text);
+        }
+    }
 }
 
 pub struct Recording {
-    mic: Capture,
-    system: Option<Capture>,
-    pub system_error: Option<String>,
     pub started: Instant,
     pub levels: Arc<Levels>,
+    pub health: Arc<Health>,
+    monitor: JoinHandle<Devices>,
+    mic_writer: JoinHandle<Result<u64>>,
+    system_writer: JoinHandle<Result<u64>>,
+    mic_path: PathBuf,
+    system_path: PathBuf,
+}
+
+#[derive(Default)]
+struct Devices {
+    mic: Vec<String>,
+    system: Vec<String>,
 }
 
 pub struct Finished {
     pub duration_secs: f64,
+    pub mic_secs: f64,
+    pub system_secs: f64,
+    pub wall_secs: f64,
     pub mic_device: String,
     pub system_device: Option<String>,
+    pub notes: Vec<String>,
 }
 
-impl Recording {
-    /// Starts both tracks. The microphone is required; the system sound is
-    /// best effort, so a call is never lost because the tap was refused.
-    pub fn start(dir: &Path) -> Result<Self> {
-        let host = cpal::default_host();
-        let levels = Arc::new(Levels::default());
-
-        let mic_device = host.default_input_device().ok_or_else(|| anyhow!("No microphone found"))?;
-        let mic = capture(&mic_device, Track::Mic, &dir.join("mic.wav"), levels.clone())
-            .context("Could not open the microphone")?;
-
-        let (system, system_error) = match host.default_output_device() {
-            Some(output) => match capture(&output, Track::System, &dir.join("system.wav"), levels.clone()) {
-                Ok(capture) => (Some(capture), None),
-                Err(error) => (None, Some(format!("System audio was not recorded: {error:#}"))),
-            },
-            None => (None, Some("No output device to record system audio from".into())),
-        };
-
-        Ok(Self { mic, system, system_error, started: Instant::now(), levels })
-    }
-
-    /// Stops both tracks and writes `audio.flac` (left: mic, right: system).
-    pub fn finish(self, out: &Path) -> Result<Finished> {
-        let Recording { mic, system, .. } = self;
-        let mic_device = mic.device.clone();
-        let system_device = system.as_ref().map(|s| s.device.clone());
-        let mic_path = mic.path.clone();
-        let system_path = system.as_ref().map(|s| s.path.clone());
-
-        let mic_len = stop(mic)?;
-        let system_len = match system {
-            Some(capture) => stop(capture)?,
-            None => 0,
-        };
-
-        let frames = mic_len.max(system_len);
-        write_stereo_flac(&mic_path, system_path.as_deref(), out)?;
-        let _ = std::fs::remove_file(&mic_path);
-        if let Some(path) = system_path {
-            let _ = std::fs::remove_file(path);
-        }
-        Ok(Finished { duration_secs: frames as f64 / TARGET_RATE as f64, mic_device, system_device })
-    }
-}
-
-fn stop(capture: Capture) -> Result<u64> {
-    let Capture { _stream, writer, .. } = capture;
-    // Dropping the stream drops its callback and with it the sender, which ends the writer.
-    drop(_stream);
-    writer.join().map_err(|_| anyhow!("The audio writer stopped unexpectedly"))?
+fn frames_since(started: Instant) -> u64 {
+    (started.elapsed().as_secs_f64() * TARGET_RATE as f64) as u64
 }
 
 fn device_name(device: &cpal::Device) -> String {
     device.description().map(|d| d.name().to_string()).unwrap_or_else(|_| "Unknown device".into())
 }
 
-fn capture(device: &cpal::Device, track: Track, path: &Path, levels: Arc<Levels>) -> Result<Capture> {
-    let supported = if device.supports_input() { device.default_input_config()? } else { device.default_output_config()? };
+fn device_key(device: &cpal::Device) -> String {
+    device.id().map(|id| id.to_string()).unwrap_or_else(|_| device_name(device))
+}
+
+fn output_name() -> String {
+    cpal::default_host().default_output_device().map(|d| device_name(&d)).unwrap_or_else(|| "Mac sound".into())
+}
+
+impl Recording {
+    /// Starts both tracks. The microphone is required; the system sound is
+    /// retried for the whole call if it cannot start, so a call is never lost.
+    pub fn start(dir: &Path) -> Result<Self> {
+        let levels = Arc::new(Levels::default());
+        let health = Arc::new(Health::default());
+        let started = Instant::now();
+
+        let mic_path = dir.join("mic.wav");
+        let system_path = dir.join("system.wav");
+        let (mic_tx, mic_rx) = mpsc::channel::<Msg>();
+        let (sys_tx, sys_rx) = mpsc::channel::<Msg>();
+
+        // The microphone opens here, so a missing or refused microphone fails Record at once.
+        let host = cpal::default_host();
+        let mic_device = host.default_input_device().ok_or_else(|| anyhow!("No microphone found"))?;
+        let (mic_stream, mic_rate) = open_mic(&mic_device, mic_tx.clone(), levels.clone()).context("Could not open the microphone")?;
+
+        let mic_writer = spawn_writer("mic", mic_rx, mic_rate, mic_path.clone())?;
+        let system_writer = spawn_writer("system", sys_rx, 48_000, system_path.clone())?;
+
+        let monitor = {
+            let levels = levels.clone();
+            let health = health.clone();
+            std::thread::Builder::new()
+                .name("fono-monitor".into())
+                .spawn(move || monitor(started, mic_device, mic_stream, mic_tx, sys_tx, levels, health))?
+        };
+
+        Ok(Self { started, levels, health, monitor, mic_writer, system_writer, mic_path, system_path })
+    }
+
+    /// Stops both tracks and writes `audio.flac` (left: mic, right: system).
+    pub fn finish(self, out: &Path) -> Result<Finished> {
+        self.health.stop.store(true, Ordering::Relaxed);
+        let devices = self.monitor.join().map_err(|_| anyhow!("The recorder stopped unexpectedly"))?;
+        let mic_len = self.mic_writer.join().map_err(|_| anyhow!("The audio writer stopped unexpectedly"))??;
+        let system_len = self.system_writer.join().map_err(|_| anyhow!("The audio writer stopped unexpectedly"))??;
+
+        write_stereo_flac(&self.mic_path, Some(&self.system_path), out)?;
+        let _ = std::fs::remove_file(&self.mic_path);
+        let _ = std::fs::remove_file(&self.system_path);
+
+        let notes = self.health.notes.lock().unwrap().clone();
+        Ok(Finished {
+            duration_secs: mic_len.max(system_len) as f64 / TARGET_RATE as f64,
+            mic_secs: mic_len as f64 / TARGET_RATE as f64,
+            system_secs: system_len as f64 / TARGET_RATE as f64,
+            wall_secs: self.started.elapsed().as_secs_f64(),
+            mic_device: devices.mic.join(" → "),
+            system_device: (!devices.system.is_empty()).then(|| devices.system.join(" → ")),
+            notes,
+        })
+    }
+}
+
+/// Keeps both captures running until Stop, rebuilding either one when its device changes.
+fn monitor(
+    started: Instant,
+    mic_device: cpal::Device,
+    mic_stream: cpal::Stream,
+    mic_tx: Sender<Msg>,
+    sys_tx: Sender<Msg>,
+    levels: Arc<Levels>,
+    health: Arc<Health>,
+) -> Devices {
+    let host = cpal::default_host();
+    let mut devices = Devices { mic: vec![device_name(&mic_device)], system: Vec::new() };
+    let mut mic_key = device_key(&mic_device);
+    let mut mic_stream = Some(mic_stream);
+
+    let mut tap: Option<SystemTap> = None;
+    let mut silent_since: Option<Instant> = None;
+    let mut first = true;
+
+    let start_tap = |tap: &mut Option<SystemTap>, devices: &mut Devices| {
+        *tap = None; // Destroy the old tap before building the next.
+        let _ = sys_tx.send(Msg::PadTo(frames_since(started)));
+        match SystemTap::start(sys_tx.clone(), levels.clone()) {
+            Ok(t) => {
+                let _ = sys_tx.send(Msg::Rate(t.sample_rate));
+                let name = output_name();
+                if devices.system.last() != Some(&name) {
+                    devices.system.push(name);
+                }
+                health.system_down.store(false, Ordering::Relaxed);
+                *tap = Some(t);
+            }
+            Err(e) => {
+                health.system_down.store(true, Ordering::Relaxed);
+                health.note(format!("System audio could not be recorded: {e:#}"));
+            }
+        }
+    };
+
+    while !health.stop.load(Ordering::Relaxed) {
+        // System sound: (re)build when missing or when the output device it is clocked by has changed.
+        let output_now = systap::default_output();
+        let stale = tap.as_ref().map_or(true, |t| Some(t.clock_device) != output_now);
+        if stale {
+            if !first && tap.is_some() {
+                health.note("The sound output changed during the call; recording followed it.");
+            }
+            start_tap(&mut tap, &mut devices);
+        }
+
+        // Microphone: follow the default input if it changes (AirPods connected mid-call).
+        if let Some(device) = host.default_input_device() {
+            let key = device_key(&device);
+            if key != mic_key {
+                mic_stream = None;
+                let _ = mic_tx.send(Msg::PadTo(frames_since(started)));
+                match open_mic(&device, mic_tx.clone(), levels.clone()) {
+                    Ok((stream, rate)) => {
+                        let _ = mic_tx.send(Msg::Rate(rate));
+                        mic_stream = Some(stream);
+                        mic_key = key;
+                        devices.mic.push(device_name(&device));
+                        health.note("The microphone changed during the call; recording followed it.");
+                    }
+                    Err(e) => health.note(format!("Switching microphones failed: {e:#}")),
+                }
+            }
+        }
+
+        // The alarm: other apps are playing, yet not one sample above zero has arrived.
+        let heard = levels.take_watch() > 0.0;
+        if heard || !systap::others_playing() {
+            silent_since = None;
+            health.system_silent.store(false, Ordering::Relaxed);
+        } else {
+            let since = *silent_since.get_or_insert_with(Instant::now);
+            if since.elapsed().as_secs_f64() >= SILENCE_ALARM_SECS {
+                if !health.system_silent.swap(true, Ordering::Relaxed) {
+                    health.note("For a while other apps were playing sound but Fono heard nothing from them.");
+                }
+                // A fresh tap sometimes recovers a stuck one.
+                if since.elapsed().as_secs_f64() >= SILENCE_ALARM_SECS * 2.0 {
+                    start_tap(&mut tap, &mut devices);
+                    silent_since = Some(Instant::now() - Duration::from_secs_f64(SILENCE_ALARM_SECS));
+                }
+            }
+        }
+
+        first = false;
+        std::thread::sleep(Duration::from_millis(400));
+    }
+
+    drop(mic_stream);
+    drop(tap);
+    // Both tracks end at the same moment.
+    let end = frames_since(started);
+    let _ = mic_tx.send(Msg::PadTo(end));
+    let _ = sys_tx.send(Msg::PadTo(end));
+    devices
+}
+
+fn spawn_writer(name: &str, rx: Receiver<Msg>, rate: u32, path: PathBuf) -> Result<JoinHandle<Result<u64>>> {
+    Ok(std::thread::Builder::new().name(format!("fono-{name}-writer")).spawn(move || write_track(rx, rate, &path))?)
+}
+
+fn open_mic(device: &cpal::Device, tx: Sender<Msg>, levels: Arc<Levels>) -> Result<(cpal::Stream, u32)> {
+    let supported = device.default_input_config()?;
     let channels = supported.channels() as usize;
     let rate = supported.sample_rate();
     let config = supported.config();
-
-    let (tx, rx) = mpsc::channel::<Vec<f32>>();
-    let writer_path = path.to_path_buf();
-    let writer = std::thread::Builder::new()
-        .name(format!("fono-{track:?}-writer"))
-        .spawn(move || write_track(rx, rate, &writer_path))?;
-
     let stream = match supported.sample_format() {
-        SampleFormat::F32 => build::<f32>(device, config, channels, track, tx, levels)?,
-        SampleFormat::I16 => build::<i16>(device, config, channels, track, tx, levels)?,
-        SampleFormat::I32 => build::<i32>(device, config, channels, track, tx, levels)?,
-        SampleFormat::U16 => build::<u16>(device, config, channels, track, tx, levels)?,
+        SampleFormat::F32 => build::<f32>(device, config, channels, tx, levels)?,
+        SampleFormat::I16 => build::<i16>(device, config, channels, tx, levels)?,
+        SampleFormat::I32 => build::<i32>(device, config, channels, tx, levels)?,
+        SampleFormat::U16 => build::<u16>(device, config, channels, tx, levels)?,
         other => return Err(anyhow!("Unsupported sample format {other:?}")),
     };
     stream.play()?;
-    Ok(Capture { _stream: stream, writer, path: path.to_path_buf(), device: device_name(device) })
+    Ok((stream, rate))
 }
 
-fn build<T>(
-    device: &cpal::Device,
-    config: cpal::StreamConfig,
-    channels: usize,
-    track: Track,
-    tx: Sender<Vec<f32>>,
-    levels: Arc<Levels>,
-) -> Result<cpal::Stream>
+fn build<T>(device: &cpal::Device, config: cpal::StreamConfig, channels: usize, tx: Sender<Msg>, levels: Arc<Levels>) -> Result<cpal::Stream>
 where
     T: SizedSample,
     f32: FromSample<T>,
@@ -183,32 +343,123 @@ where
                 peak = peak.max(value.abs());
                 mono.push(value);
             }
-            levels.bump(track, peak);
-            let _ = tx.send(mono);
+            levels.bump(Track::Mic, peak);
+            let _ = tx.send(Msg::Samples(mono));
         },
-        move |error| eprintln!("fono: {track:?} stream error: {error}"),
+        move |error| eprintln!("fono: microphone stream error: {error}"),
         None,
     )?;
     Ok(stream)
 }
 
 /// Resamples a track to 16 kHz mono and writes it as 16-bit WAV. Returns the frame count.
-fn write_track(rx: Receiver<Vec<f32>>, rate: u32, path: &Path) -> Result<u64> {
+fn write_track(rx: Receiver<Msg>, rate: u32, path: &Path) -> Result<u64> {
     let spec = hound::WavSpec { channels: 1, sample_rate: TARGET_RATE, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
     let mut writer = hound::WavWriter::create(path, spec)?;
     let mut resampler = Resampler::new(rate, TARGET_RATE);
     let mut out = Vec::new();
     let mut frames = 0u64;
-    for chunk in rx {
-        out.clear();
-        resampler.process(&chunk, &mut out);
-        for sample in &out {
-            writer.write_sample((sample.clamp(-1.0, 1.0) * i16::MAX as f32) as i16)?;
+    for msg in rx {
+        match msg {
+            Msg::Samples(chunk) => {
+                out.clear();
+                resampler.process(&chunk, &mut out);
+                for sample in &out {
+                    writer.write_sample((sample.clamp(-1.0, 1.0) * i16::MAX as f32) as i16)?;
+                }
+                frames += out.len() as u64;
+            }
+            Msg::Rate(new) => resampler = Resampler::new(new, TARGET_RATE),
+            Msg::PadTo(target) => {
+                while frames < target {
+                    writer.write_sample(0i16)?;
+                    frames += 1;
+                }
+            }
         }
-        frames += out.len() as u64;
     }
     writer.finalize()?;
     Ok(frames)
+}
+
+/// Result of the audio check: a chime is played and both inputs are listened to.
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Check {
+    pub system_ok: bool,
+    pub mic_ok: bool,
+    pub system_peak: f32,
+    pub mic_peak: f32,
+    pub output: String,
+    pub microphone: String,
+    pub error: Option<String>,
+}
+
+/// Plays a short chime and checks that the system tap heard it and the microphone delivers sound.
+pub fn check() -> Check {
+    let levels = Arc::new(Levels::default());
+    let (tx, rx) = mpsc::channel::<Msg>();
+    let mut error = None;
+
+    let tap = match SystemTap::start(tx.clone(), levels.clone()) {
+        Ok(t) => Some(t),
+        Err(e) => {
+            error = Some(format!("{e:#}"));
+            None
+        }
+    };
+    let host = cpal::default_host();
+    let mic_device = host.default_input_device();
+    let mic = mic_device.as_ref().and_then(|d| open_mic(d, tx.clone(), levels.clone()).ok());
+    drop(tx);
+
+    std::thread::sleep(Duration::from_millis(250));
+    let chime = std::process::Command::new("afplay").args(["-v", "0.6", "/System/Library/Sounds/Glass.aiff"]).spawn();
+    let deadline = Instant::now() + Duration::from_millis(1700);
+    let (mut system_peak, mut mic_peak) = (0f32, 0f32);
+    while Instant::now() < deadline {
+        while rx.try_recv().is_ok() {}
+        system_peak = system_peak.max(levels.take(Track::System));
+        mic_peak = mic_peak.max(levels.take(Track::Mic));
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    if let Ok(mut child) = chime {
+        let _ = child.wait();
+    }
+    drop(mic);
+    drop(tap);
+
+    Check {
+        system_ok: error.is_none() && system_peak > 0.002,
+        mic_ok: mic_peak > 0.0,
+        system_peak,
+        mic_peak,
+        output: output_name(),
+        microphone: mic_device.map(|d| device_name(&d)).unwrap_or_else(|| "No microphone".into()),
+        error,
+    }
+}
+
+/// The loudest sample on each channel of a saved call (left: mic, right: system), from 0 to 1.
+pub fn channel_peaks(flac: &Path) -> Result<(f32, f32)> {
+    // Decoding is left to macOS so this also proves the file plays outside Fono.
+    let wav = flac.with_extension("check.wav");
+    let status = std::process::Command::new("afconvert").args(["-f", "WAVE", "-d", "LEI16"]).arg(flac).arg(&wav).status()?;
+    if !status.success() {
+        return Err(anyhow!("macOS could not decode the saved FLAC"));
+    }
+    let mut reader = hound::WavReader::open(&wav)?;
+    let (mut left, mut right) = (0i32, 0i32);
+    for (i, sample) in reader.samples::<i16>().enumerate() {
+        let v = (sample? as i32).abs();
+        if i % 2 == 0 {
+            left = left.max(v);
+        } else {
+            right = right.max(v);
+        }
+    }
+    let _ = std::fs::remove_file(wav);
+    Ok((left as f32 / i16::MAX as f32, right as f32 / i16::MAX as f32))
 }
 
 /// Streaming downsampler: a low-pass (two Butterworth biquads at 7 kHz) to keep
@@ -309,9 +560,8 @@ impl flacenc::source::Source for StereoSource {
             self.buffer.push(right.unwrap_or(0) as i32);
             frames += 1;
         }
-        if frames > 0 {
-            dest.fill_interleaved(&self.buffer)?;
-        }
+        // Like flacenc's own sources, always fill, even with nothing, so the frame buffer never holds stale samples.
+        dest.fill_interleaved(&self.buffer)?;
         Ok(frames)
     }
 }
@@ -330,8 +580,20 @@ pub fn write_stereo_flac(mic: &Path, system: Option<&Path>, out: &Path) -> Resul
     let stream = flacenc::encode_with_fixed_block_size(&config, source, 4096).map_err(|e| anyhow!("FLAC encoding failed: {e:?}"))?;
     let mut sink = flacenc::bitsink::ByteSink::new();
     stream.write(&mut sink).map_err(|e| anyhow!("FLAC write failed: {e:?}"))?;
-    std::fs::write(out, sink.as_slice())?;
+    let mut bytes = sink.as_slice().to_vec();
+    fix_block_size(&mut bytes);
+    std::fs::write(out, bytes)?;
     Ok(())
+}
+
+/// flacenc records the short last frame as the stream's minimum block size, which
+/// marks a fixed-block stream as variable; Apple's decoder then refuses the file.
+/// STREAMINFO follows "fLaC" and a 4-byte block header: min block size at 8..10, max at 10..12.
+fn fix_block_size(bytes: &mut [u8]) {
+    if bytes.len() > 12 && &bytes[..4] == b"fLaC" && bytes[4] & 0x7f == 0 {
+        let max = [bytes[10], bytes[11]];
+        bytes[8..10].copy_from_slice(&max);
+    }
 }
 
 #[cfg(test)]
@@ -345,9 +607,7 @@ mod tests {
         for _ in 0..100 {
             r.process(&vec![0.25; 480], &mut out);
         }
-        // One second in, one second out (±1 sample).
         assert!((out.len() as i64 - 16_000).abs() <= 1, "{}", out.len());
-        // A steady level passes the low-pass unchanged once it settles.
         assert!((out[out.len() - 1] - 0.25).abs() < 0.01);
     }
 
@@ -360,7 +620,23 @@ mod tests {
     }
 
     #[test]
-    fn stereo_flac_pads_the_shorter_track() {
+    fn writer_pads_gaps_and_follows_rate_changes() {
+        let dir = std::env::temp_dir().join(format!("fono-writer-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("t.wav");
+        let (tx, rx) = mpsc::channel();
+        tx.send(Msg::Samples(vec![0.1; 48_000])).unwrap(); // 1 s at 48 kHz
+        tx.send(Msg::PadTo(32_000)).unwrap(); // a 1 s gap
+        tx.send(Msg::Rate(44_100)).unwrap();
+        tx.send(Msg::Samples(vec![0.1; 44_100])).unwrap(); // 1 s at 44.1 kHz
+        drop(tx);
+        let frames = write_track(rx, 48_000, &path).unwrap();
+        assert!((frames as i64 - 48_000).abs() <= 2, "{frames}");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn stereo_flac_has_a_fixed_block_header() {
         let dir = std::env::temp_dir().join(format!("fono-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let spec = hound::WavSpec { channels: 1, sample_rate: TARGET_RATE, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
@@ -375,6 +651,12 @@ mod tests {
         write_stereo_flac(&dir.join("a.wav"), Some(&dir.join("b.wav")), &out).unwrap();
         let bytes = std::fs::read(&out).unwrap();
         assert_eq!(&bytes[..4], b"fLaC");
+        assert_eq!(bytes[8..10], bytes[10..12], "min block size must equal max");
+        // When the reference decoder is installed, the file must pass its integrity test.
+        if let Ok(result) = std::process::Command::new("flac").args(["-t", "-s"]).arg(&out).output() {
+            assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+            assert!(result.stderr.is_empty(), "{}", String::from_utf8_lossy(&result.stderr));
+        }
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

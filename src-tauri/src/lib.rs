@@ -3,6 +3,7 @@ mod deepgram;
 mod format;
 pub mod mcp;
 mod store;
+mod systap;
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -108,10 +109,6 @@ fn start(app: &AppHandle) -> anyhow::Result<Call> {
             return Err(e);
         }
     };
-    let call = match &recording.system_error {
-        Some(warning) => store::update(&call.id, |c| c.warning = Some(warning.clone()))?,
-        None => call,
-    };
     *active = Some(Active { call_id: call.id.clone(), recording });
     drop(active);
     recording_changed(app, true);
@@ -135,6 +132,7 @@ fn stop(app: &AppHandle) -> anyhow::Result<Option<Call>> {
             Ok(finished) => {
                 let _ = store::update(&call_id, |c| {
                     c.duration_secs = finished.duration_secs;
+                    c.warning = (!finished.notes.is_empty()).then(|| finished.notes.join(" "));
                     c.devices = Some(match &finished.system_device {
                         Some(system) => format!("{} · {}", finished.mic_device, system),
                         None => finished.mic_device.clone(),
@@ -240,7 +238,10 @@ struct Live {
     elapsed_secs: f64,
     mic: f32,
     system: f32,
-    system_ok: bool,
+    /// Other apps are playing but nothing reaches the system channel.
+    system_silent: bool,
+    /// The system capture is not running at all.
+    system_down: bool,
 }
 
 #[tauri::command]
@@ -251,8 +252,27 @@ fn recording_status(state: tauri::State<AppState>) -> Option<Live> {
         elapsed_secs: a.recording.started.elapsed().as_secs_f64(),
         mic: a.recording.levels.take(audio::Track::Mic),
         system: a.recording.levels.take(audio::Track::System),
-        system_ok: a.recording.system_error.is_none(),
+        system_silent: a.recording.health.system_silent.load(std::sync::atomic::Ordering::Relaxed),
+        system_down: a.recording.health.system_down.load(std::sync::atomic::Ordering::Relaxed),
     })
+}
+
+/// Plays a chime and confirms Fono hears both your Mac's sound and your microphone.
+#[tauri::command]
+async fn check_audio(state: tauri::State<'_, AppState>) -> CmdResult<audio::Check> {
+    if state.active.lock().unwrap().is_some() {
+        return Err("Stop the recording first".into());
+    }
+    tauri::async_runtime::spawn_blocking(audio::check).await.map_err(err)
+}
+
+#[tauri::command]
+fn open_privacy() -> CmdResult<()> {
+    std::process::Command::new("open")
+        .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_AudioCapture")
+        .spawn()
+        .map_err(err)?;
+    Ok(())
 }
 
 #[tauri::command]
@@ -328,6 +348,51 @@ fn reveal(id: Option<String>) -> CmdResult<()> {
     Ok(())
 }
 
+/// `Fono --check`: the audio check from the command line, printed as JSON (also saved next to the settings).
+pub fn check_cli() {
+    let result = audio::check();
+    let json = serde_json::to_string_pretty(&result).unwrap_or_default();
+    let _ = std::fs::create_dir_all(store::config_dir());
+    let _ = std::fs::write(store::config_dir().join("last-check.json"), &json);
+    println!("{json}");
+}
+
+/// `Fono --record-test`: a real 6-second recording through the full path while chimes play,
+/// then the loudest sample on each channel of the saved file. For checking a Mac's setup.
+pub fn record_test_cli() {
+    let dir = std::env::temp_dir().join(format!("fono-record-test-{}", std::process::id()));
+    let report = (|| -> anyhow::Result<serde_json::Value> {
+        std::fs::create_dir_all(&dir)?;
+        let recording = audio::Recording::start(&dir)?;
+        for _ in 0..3 {
+            std::thread::sleep(std::time::Duration::from_millis(1200));
+            let _ = std::process::Command::new("afplay").args(["-v", "0.6", "/System/Library/Sounds/Glass.aiff"]).status();
+        }
+        std::thread::sleep(std::time::Duration::from_millis(800));
+        let out = dir.join("audio.flac");
+        let finished = recording.finish(&out)?;
+        let (mic, system) = audio::channel_peaks(&out)?;
+        Ok(serde_json::json!({
+            "seconds": finished.duration_secs,
+            "micSecs": finished.mic_secs,
+            "systemSecs": finished.system_secs,
+            "wallSecs": finished.wall_secs,
+            "micPeak": mic,
+            "systemPeak": system,
+            "micDevice": finished.mic_device,
+            "systemDevice": finished.system_device,
+            "notes": finished.notes,
+            "flacBytes": std::fs::metadata(&out)?.len(),
+        }))
+    })()
+    .unwrap_or_else(|e| serde_json::json!({ "error": format!("{e:#}") }));
+    let _ = std::fs::remove_dir_all(&dir);
+    let json = serde_json::to_string_pretty(&report).unwrap_or_default();
+    let _ = std::fs::create_dir_all(store::config_dir());
+    let _ = std::fs::write(store::config_dir().join("last-record-test.json"), &json);
+    println!("{json}");
+}
+
 pub fn run() {
     let shortcut = Shortcut::new(Some(Modifiers::ALT | Modifiers::SUPER), Code::KeyR);
 
@@ -343,6 +408,7 @@ pub fn run() {
         )
         .manage(AppState::default())
         .setup(move |app| {
+            let _ = store::migrate_from_documents();
             let _ = store::recover_interrupted();
             let _ = app.global_shortcut().register(shortcut);
 
@@ -399,7 +465,9 @@ pub fn run() {
             rename_speaker,
             delete_call,
             retranscribe,
-            reveal
+            reveal,
+            check_audio,
+            open_privacy
         ])
         .build(tauri::generate_context!())
         .expect("error while building Fono")

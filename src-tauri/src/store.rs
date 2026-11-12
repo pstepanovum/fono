@@ -77,11 +77,29 @@ fn account_first_name() -> Option<String> {
     full.split_whitespace().next().map(str::to_string)
 }
 
+/// Calls live in Application Support, not Documents: Documents is often synced to iCloud,
+/// which uploads every recording and can evict the audio from the Mac to save space.
 pub fn root() -> Result<PathBuf> {
-    let base = dirs::document_dir().ok_or_else(|| anyhow!("No Documents folder"))?;
-    let root = base.join("Fono");
+    let root = config_dir().join("Calls");
     std::fs::create_dir_all(&root)?;
     Ok(root)
+}
+
+/// Moves calls saved by the first version (in ~/Documents/Fono) to the new folder.
+pub fn migrate_from_documents() -> Result<()> {
+    let Some(old) = dirs::document_dir().map(|d| d.join("Fono")) else { return Ok(()) };
+    if !old.is_dir() {
+        return Ok(());
+    }
+    let new = root()?;
+    for entry in std::fs::read_dir(&old)?.flatten() {
+        let target = new.join(entry.file_name());
+        if entry.path().is_dir() && !target.exists() {
+            std::fs::rename(entry.path(), target)?;
+        }
+    }
+    let _ = std::fs::remove_dir(&old); // only succeeds once empty
+    Ok(())
 }
 
 pub fn folder(id: &str) -> Result<PathBuf> {
@@ -165,7 +183,12 @@ pub fn audio_path(id: &str) -> Result<PathBuf> {
 
 /// Moves a call's folder to the Trash, so a deletion can be undone from Finder.
 pub fn trash(id: &str) -> Result<()> {
-    trash::delete(folder(id)?).map_err(|e| anyhow!("Could not move to Trash: {e}"))
+    use trash::macos::{DeleteMethod, TrashContextExtMacos};
+    // NSFileManager directly: the default goes through Finder by AppleScript, which needs an extra
+    // permission and fails on files iCloud has moved off the Mac.
+    let mut context = trash::TrashContext::default();
+    context.set_delete_method(DeleteMethod::NsFileManager);
+    context.delete(folder(id)?).map_err(|_| anyhow!("Could not move this call to the Trash"))
 }
 
 /// Calls left in "recording" or "saving" by a quit or crash: the audio is gone or

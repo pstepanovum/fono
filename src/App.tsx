@@ -17,7 +17,7 @@ import {
 } from "@phosphor-icons/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { api, on, type Hit, type Call, type CallDetail, type Live, type Overview, type Settings } from "./api";
+import { api, on, type Check, type Hit, type Call, type CallDetail, type Live, type Overview, type Settings } from "./api";
 import { blocks, clock, duration, speakerColor, speakerName, speakersOf, toText, when } from "./transcript";
 
 type View = { kind: "call"; id: string } | { kind: "settings" } | { kind: "home" };
@@ -308,7 +308,7 @@ function LiveCard({ live, onStop }: { live: Live | null; onStop: () => void }) {
             <div className="meter-fill" style={{ width: width(mic) }} />
           </div>
         </div>
-        <div className={`meter ${live && !live.systemOk ? "off" : ""}`}>
+        <div className={`meter ${live && (live.systemSilent || live.systemDown) ? "off" : ""}`}>
           <span>Them</span>
           <div className="meter-track">
             <div className="meter-fill" style={{ width: width(system) }} />
@@ -321,7 +321,19 @@ function LiveCard({ live, onStop }: { live: Live | null; onStop: () => void }) {
           ⌥⌘R
         </span>
       </button>
-      {live && !live.systemOk ? <div className="live-note">Only your microphone is recording. See the call for details.</div> : null}
+      {live && (live.systemSilent || live.systemDown) ? (
+        <div className="alarm">
+          <strong>{live.systemDown ? "Not recording your Mac's sound" : "Not hearing the call"}</strong>
+          <span>
+            {live.systemDown
+              ? "Only your microphone is recording. Fono keeps retrying."
+              : "Apps are playing sound but none reaches Fono. Check that Fono is allowed to record system audio."}
+          </span>
+          <button className="btn" onClick={() => api.openPrivacy()}>
+            Open Privacy settings
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -411,14 +423,23 @@ function CallView(props: {
   return (
     <>
       <div className="call-head">
+        <label className="title-wrap" title="Rename">
         <input
           className="title-input"
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           onBlur={saveTitle}
-          onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+            if (e.key === "Escape") {
+              setTitle(call.title);
+              (e.target as HTMLInputElement).blur();
+            }
+          }}
           spellCheck={false}
         />
+          <PencilSimple size={16} className="title-pen" />
+        </label>
         <div className="meta">
           <span>{when(call.createdAt)}</span>
           {call.durationSecs ? <span className="mono">{clock(call.durationSecs)}</span> : null}
@@ -573,6 +594,56 @@ function Marked({ text, query }: { text: string; query: string }) {
   );
 }
 
+function AudioCheck() {
+  const [state, setState] = useState<"idle" | "running" | "done">("idle");
+  const [result, setResult] = useState<Check | null>(null);
+  const [error, setError] = useState("");
+
+  const run = async () => {
+    setState("running");
+    setError("");
+    try {
+      setResult(await api.checkAudio());
+      setState("done");
+    } catch (e) {
+      setError(String(e));
+      setState("idle");
+    }
+  };
+
+  return (
+    <div className="check">
+      <button className="btn" onClick={run} disabled={state === "running"}>
+        {state === "running" ? <CircleNotch size={15} className="spin" /> : <SpeakerHigh size={15} />}
+        {state === "running" ? "Listening…" : state === "done" ? "Check again" : "Check audio"}
+      </button>
+      {result ? (
+        <div className="check-rows">
+          <div className={`check-row ${result.systemOk ? "ok" : "bad"}`}>
+            {result.systemOk ? <CheckCircle size={16} weight="fill" /> : <Warning size={16} weight="fill" />}
+            <span>
+              Mac sound: {result.systemOk ? `heard the chime on ${result.output}` : "did not hear the chime"}
+            </span>
+          </div>
+          <div className={`check-row ${result.micOk ? "ok" : "bad"}`}>
+            {result.micOk ? <CheckCircle size={16} weight="fill" /> : <Warning size={16} weight="fill" />}
+            <span>Microphone: {result.micOk ? result.microphone : "no sound at all"}</span>
+          </div>
+          {!result.systemOk ? (
+            <p className="field-help">
+              Allow Fono under Privacy &amp; Security › Screen &amp; System Audio Recording, and make sure your Mac's volume is up.{" "}
+              <button className="link" onClick={() => api.openPrivacy()}>
+                Open Privacy settings
+              </button>
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+      {error ? <p className="form-error">{error}</p> : null}
+    </div>
+  );
+}
+
 function Empty() {
   return (
     <div className="empty">
@@ -583,6 +654,9 @@ function Empty() {
           Press Record, or <span className="kbd">⌥⌘R</span> from any app. Fono records your microphone and your Mac's sound, then
           writes the transcript with every speaker.
         </p>
+        <div className="empty-check">
+          <AudioCheck />
+        </div>
       </div>
     </div>
   );
@@ -689,6 +763,12 @@ function SettingsPage({ overview, onSaved, say }: { overview: Overview; onSaved:
         <div className="field-label">Deepgram</div>
         <p className="field-help">Calls are transcribed with Nova-3 after you stop recording.</p>
         <KeyField hasKey={overview.hasKey} onSaved={onSaved} say={say} />
+      </div>
+
+      <div className="field">
+        <div className="field-label">Audio check</div>
+        <p className="field-help">Plays a short chime and confirms Fono hears your Mac's sound and your microphone. Run it before an important call.</p>
+        <AudioCheck />
       </div>
 
       <div className="field">
