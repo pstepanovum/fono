@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Fono records your side of the call from the microphone.</string>
+  <key>NSAudioCaptureUsageDescription</key>
+  <string>Fono records the other side of the call from your Mac's sound.</string>
+</dict>
+</plist>

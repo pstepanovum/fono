@@ -1,0 +1,649 @@
+import {
+  ArrowClockwise,
+  CheckCircle,
+  CircleNotch,
+  Copy,
+  FolderSimple,
+  GearSix,
+  Key,
+  Microphone,
+  PencilSimple,
+  SpeakerHigh,
+  Stop,
+  Trash,
+  Warning,
+} from "@phosphor-icons/react";
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import { api, on, type Call, type CallDetail, type Live, type Overview, type Settings } from "./api";
+import { blocks, clock, duration, speakerColor, speakerName, speakersOf, toText, when } from "./transcript";
+
+type View = { kind: "call"; id: string } | { kind: "settings" } | { kind: "home" };
+type Toast = { text: string; tone: "good" | "bad" } | null;
+type Say = (text: string, tone?: "good" | "bad") => void;
+
+const LANGUAGES: [string, string][] = [
+  ["en", "English"],
+  ["multi", "Auto: several languages"],
+  ["ru", "Russian"],
+  ["es", "Spanish"],
+  ["de", "German"],
+  ["fr", "French"],
+  ["pt", "Portuguese"],
+];
+
+/** The browser preview can open a view directly: ?view=settings or ?view=call. */
+function initialView(): View {
+  const view = new URLSearchParams(window.location.search).get("view");
+  if (view === "settings") return { kind: "settings" };
+  if (view === "call") return { kind: "call", id: "sample" };
+  return { kind: "home" };
+}
+
+export default function App() {
+  const [overview, setOverview] = useState<Overview | null>(null);
+  const [calls, setCalls] = useState<Call[]>([]);
+  const [view, setView] = useState<View>(initialView);
+  const [live, setLive] = useState<Live | null>(null);
+  const [toast, setToast] = useState<Toast>(null);
+  const [revision, setRevision] = useState(0);
+
+  const say = useCallback<Say>((text, tone = "good") => setToast({ text, tone }), []);
+
+  const refresh = useCallback(async () => {
+    const [o, list] = await Promise.all([api.overview(), api.list()]);
+    setOverview(o);
+    setCalls(list);
+    setRevision((r) => r + 1);
+  }, []);
+
+  useEffect(() => {
+    refresh();
+    const subs = [
+      on("calls-changed", () => refresh()),
+      on("recording-changed", () => refresh()),
+      on<string>("fono-error", (message) => say(message, "bad")),
+    ];
+    // Calls are plain folders, so a change made in Finder shows up the next time the window comes forward.
+    const onFocus = () => refresh();
+    window.addEventListener("focus", onFocus);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      subs.forEach((off) => off());
+    };
+  }, [refresh, say]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), toast.tone === "bad" ? 6000 : 2200);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  const recording = overview?.recordingCall ?? null;
+
+  // While recording, the timer and meters poll the core.
+  useEffect(() => {
+    if (!recording) {
+      setLive(null);
+      return;
+    }
+    let alive = true;
+    const tick = async () => {
+      const next = await api.live();
+      if (alive) setLive(next);
+    };
+    tick();
+    const t = setInterval(tick, 110);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, [recording]);
+
+  const goHome = useCallback(() => setView({ kind: "home" }), []);
+  const goSettings = useCallback(() => setView({ kind: "settings" }), []);
+
+  const start = async () => {
+    try {
+      const call = await api.start();
+      setView({ kind: "call", id: call.id });
+      await refresh();
+    } catch (e) {
+      say(String(e), "bad");
+    }
+  };
+
+  const stop = async () => {
+    try {
+      const call = await api.stop();
+      if (call) setView({ kind: "call", id: call.id });
+      await refresh();
+    } catch (e) {
+      say(String(e), "bad");
+    }
+  };
+
+  if (!overview) return <div className="app" />;
+
+  return (
+    <div className="app">
+      <aside className="sidebar">
+        <div className="drag" data-tauri-drag-region />
+        <div className="brand" data-tauri-drag-region>
+          <img src="/logo.svg" alt="" />
+          <span className="brand-name">FONO</span>
+        </div>
+
+        <div className="record">
+          {recording ? (
+            <LiveCard live={live} onStop={stop} />
+          ) : (
+            <button className="record-btn" onClick={start}>
+              <Microphone size={18} weight="bold" />
+              Record
+              <span className="hint">⌥⌘R</span>
+            </button>
+          )}
+        </div>
+
+        <div className="section-label">Calls</div>
+        <div className="calls">
+          {calls.length === 0 ? <div className="no-calls">Your recorded calls will appear here.</div> : null}
+          {calls.map((call) => (
+            <button
+              key={call.id}
+              className={`call-item ${view.kind === "call" && view.id === call.id ? "active" : ""}`}
+              onClick={() => setView({ kind: "call", id: call.id })}
+            >
+              <div className="call-title">{call.title}</div>
+              <div className="call-meta">
+                <span>{[when(call.createdAt), duration(call.durationSecs)].filter(Boolean).join(" · ")}</span>
+                <StatusChip status={call.status} />
+              </div>
+            </button>
+          ))}
+        </div>
+
+        <div className="sidebar-foot">
+          <button className="btn ghost" onClick={goSettings}>
+            <GearSix size={16} /> Settings
+          </button>
+          <button className="btn ghost icon" title="Show recordings in Finder" onClick={() => api.reveal()}>
+            <FolderSimple size={16} />
+          </button>
+        </div>
+      </aside>
+
+      <main className="main">
+        <div className="drag" data-tauri-drag-region />
+        {view.kind === "settings" ? (
+          <div className="main-scroll">
+            <div className="main-inner">
+              <SettingsPage overview={overview} onSaved={refresh} say={say} />
+            </div>
+          </div>
+        ) : !overview.hasKey && view.kind === "home" ? (
+          <div className="main-scroll">
+            <Setup onSaved={refresh} say={say} />
+          </div>
+        ) : view.kind === "call" ? (
+          <div className="main-scroll">
+            <div className="main-inner">
+              <CallView
+                id={view.id}
+                me={overview.settings.name}
+                live={live?.callId === view.id ? live : null}
+                revision={revision}
+                hasKey={overview.hasKey}
+                say={say}
+                onGone={goHome}
+                onSettings={goSettings}
+              />
+            </div>
+          </div>
+        ) : (
+          <Empty />
+        )}
+      </main>
+
+      {toast ? (
+        <div className={`toast ${toast.tone}`}>
+          {toast.tone === "good" ? <CheckCircle size={16} weight="fill" /> : <Warning size={16} />}
+          {toast.text}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function LiveCard({ live, onStop }: { live: Live | null; onStop: () => void }) {
+  // Peaks are read and reset every tick; a short decay keeps the meters calm.
+  const smooth = useRef({ mic: 0, system: 0 });
+  const mic = Math.max(live?.mic ?? 0, smooth.current.mic * 0.82);
+  const system = Math.max(live?.system ?? 0, smooth.current.system * 0.82);
+  smooth.current = { mic, system };
+  const width = (v: number) => `${Math.min(100, Math.sqrt(v) * 130)}%`;
+
+  return (
+    <div className="live">
+      <div className="live-top">
+        <span className="dot" />
+        <span className="live-time">{clock(live?.elapsedSecs ?? 0)}</span>
+        <span className="live-label">Recording</span>
+      </div>
+      <div className="meters">
+        <div className="meter">
+          <span>You</span>
+          <div className="meter-track">
+            <div className="meter-fill" style={{ width: width(mic) }} />
+          </div>
+        </div>
+        <div className={`meter ${live && !live.systemOk ? "off" : ""}`}>
+          <span>Them</span>
+          <div className="meter-track">
+            <div className="meter-fill" style={{ width: width(system) }} />
+          </div>
+        </div>
+      </div>
+      <button className="stop-btn" onClick={onStop}>
+        <Stop size={14} weight="fill" /> Stop
+        <span className="mono" style={{ opacity: 0.7, fontSize: 11, letterSpacing: 0 }}>
+          ⌥⌘R
+        </span>
+      </button>
+      {live && !live.systemOk ? <div className="live-note">Only your microphone is recording. See the call for details.</div> : null}
+    </div>
+  );
+}
+
+function StatusChip({ status }: { status: Call["status"] }) {
+  if (status === "recording") return <span className="chip rec">Recording</span>;
+  if (status === "saving" || status === "transcribing")
+    return (
+      <span className="chip">
+        <CircleNotch size={10} className="spin" /> {status === "saving" ? "Saving" : "Transcribing"}
+      </span>
+    );
+  if (status === "failed") return <span className="chip bad">Needs attention</span>;
+  return null;
+}
+
+function CallView(props: {
+  id: string;
+  me: string;
+  live: Live | null;
+  revision: number;
+  hasKey: boolean;
+  say: Say;
+  onGone: () => void;
+  onSettings: () => void;
+}) {
+  const { id, me, live, revision, hasKey, say, onGone, onSettings } = props;
+  const [call, setCall] = useState<CallDetail | null>(null);
+  const [title, setTitle] = useState("");
+  const [editing, setEditing] = useState<string | null>(null);
+  const [draft, setDraft] = useState("");
+
+  useEffect(() => {
+    let alive = true;
+    api
+      .get(id)
+      .then((c) => {
+        if (!alive) return;
+        setCall(c);
+        setTitle(c.title);
+      })
+      .catch(() => alive && onGone());
+    return () => {
+      alive = false;
+    };
+  }, [id, revision, onGone]);
+
+  if (!call || call.id !== id) return null;
+
+  const speakers = speakersOf(call.utterances);
+  const turns = blocks(call.utterances);
+  const busy = call.status === "saving" || call.status === "transcribing";
+
+  const copy = async () => {
+    await navigator.clipboard.writeText(toText(call, call.utterances, me));
+    say("Transcript copied");
+  };
+
+  const saveTitle = async () => {
+    if (title.trim() && title !== call.title) await api.rename(call.id, title);
+  };
+
+  const saveSpeaker = async (key: string) => {
+    setEditing(null);
+    await api.renameSpeaker(call.id, key, draft);
+  };
+
+  const remove = async () => {
+    try {
+      await api.remove(call.id);
+      say("Moved to Trash");
+      onGone();
+    } catch (e) {
+      say(String(e), "bad");
+    }
+  };
+
+  const again = async () => {
+    try {
+      await api.retranscribe(call.id);
+    } catch (e) {
+      say(String(e), "bad");
+    }
+  };
+
+  return (
+    <>
+      <div className="call-head">
+        <input
+          className="title-input"
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          onBlur={saveTitle}
+          onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+          spellCheck={false}
+        />
+        <div className="meta">
+          <span>{when(call.createdAt)}</span>
+          {call.durationSecs ? <span className="mono">{clock(call.durationSecs)}</span> : null}
+          {call.devices ? (
+            <span>
+              <SpeakerHigh size={13} /> {call.devices}
+            </span>
+          ) : null}
+        </div>
+      </div>
+
+      {call.status !== "recording" ? (
+        <div className="actions">
+          <button className="btn primary" onClick={copy} disabled={turns.length === 0}>
+            <Copy size={15} weight="bold" /> Copy transcript
+          </button>
+          <button className="btn" onClick={again} disabled={busy}>
+            <ArrowClockwise size={15} /> Transcribe{call.status === "ready" ? " again" : ""}
+          </button>
+          <span className="spacer" />
+          <button className="btn ghost icon" title="Show in Finder" onClick={() => api.reveal(call.id)}>
+            <FolderSimple size={16} />
+          </button>
+          <button className="btn ghost icon danger" title="Move to Trash" onClick={remove} disabled={busy}>
+            <Trash size={16} />
+          </button>
+        </div>
+      ) : (
+        <div style={{ height: 26 }} />
+      )}
+
+      {call.warning ? (
+        <div className="notice">
+          <Warning size={18} color="var(--warn)" />
+          <p>
+            {call.warning}. Allow Fono under System Settings › Privacy &amp; Security › Screen &amp; System Audio Recording, then
+            record again.
+          </p>
+        </div>
+      ) : null}
+
+      {call.status === "failed" && call.error ? (
+        <div className="notice error">
+          <Warning size={18} color="var(--rec)" />
+          <div>
+            <p>{call.error}</p>
+            {!hasKey ? (
+              <div className="notice-actions">
+                <button className="btn primary" onClick={onSettings}>
+                  <Key size={15} /> Add key
+                </button>
+              </div>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
+      {call.status === "recording" ? (
+        <div className="working">
+          <div className="bars">
+            <i />
+            <i />
+            <i />
+            <i />
+            <i />
+          </div>
+          <h3>Recording {live ? clock(live.elapsedSecs) : ""}</h3>
+          <div>Stop when the call ends. The transcript comes right after.</div>
+        </div>
+      ) : busy ? (
+        <div className="working">
+          <CircleNotch size={26} className="spin" color="var(--accent)" />
+          <h3>{call.status === "saving" ? "Saving the audio" : "Transcribing"}</h3>
+          <div>{call.status === "transcribing" ? "Usually 10 to 30 seconds." : ""}</div>
+        </div>
+      ) : turns.length === 0 && call.status === "ready" ? (
+        <div className="working">
+          <h3>No speech found</h3>
+          <div>Nothing was said loudly enough to transcribe.</div>
+        </div>
+      ) : (
+        <>
+          {speakers.length > 0 ? (
+            <div className="speakers">
+              {speakers.map((key) =>
+                editing === key ? (
+                  <span className="speaker" key={key}>
+                    <span className="swatch" style={{ background: speakerColor(key) }} />
+                    <input
+                      autoFocus
+                      value={draft}
+                      onChange={(e) => setDraft(e.target.value)}
+                      onBlur={() => saveSpeaker(key)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") saveSpeaker(key);
+                        if (e.key === "Escape") setEditing(null);
+                      }}
+                    />
+                  </span>
+                ) : (
+                  <button
+                    className="speaker"
+                    key={key}
+                    title="Rename"
+                    onClick={() => {
+                      setDraft(speakerName(call, key, me));
+                      setEditing(key);
+                    }}
+                  >
+                    <span className="swatch" style={{ background: speakerColor(key) }} />
+                    {speakerName(call, key, me)}
+                    <PencilSimple size={13} className="pen" />
+                  </button>
+                ),
+              )}
+            </div>
+          ) : null}
+          <div className="transcript">
+            {turns.map((turn, i) => (
+              <div className="turn" key={i}>
+                <div className="turn-time">{clock(turn.start)}</div>
+                <div>
+                  <div className="turn-name" style={{ color: speakerColor(turn.key) }}>
+                    {speakerName(call, turn.key, me)}
+                  </div>
+                  <div className="turn-text">{turn.text}</div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+    </>
+  );
+}
+
+function Empty() {
+  return (
+    <div className="empty">
+      <div>
+        <img className="empty-mark" src="/logo.svg" alt="" />
+        <h2>Ready when the call starts</h2>
+        <p>
+          Press Record, or <span className="kbd">⌥⌘R</span> from any app. Fono records your microphone and your Mac's sound, then
+          writes the transcript with every speaker.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function KeyField({ hasKey, onSaved, say }: { hasKey: boolean; onSaved: () => void; say: Say }) {
+  const [key, setKey] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [replacing, setReplacing] = useState(false);
+
+  const save = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      await api.saveApiKey(key);
+      setKey("");
+      setReplacing(false);
+      say("Deepgram key saved to Keychain");
+      onSaved();
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (hasKey && !replacing)
+    return (
+      <div className="field-row">
+        <div className="key-ok">
+          <CheckCircle size={16} weight="fill" /> Connected. Stored in your Keychain.
+        </div>
+        <button className="btn" onClick={() => setReplacing(true)}>
+          Replace
+        </button>
+        <button
+          className="btn ghost danger"
+          onClick={async () => {
+            await api.removeApiKey();
+            onSaved();
+          }}
+        >
+          Remove
+        </button>
+      </div>
+    );
+
+  return (
+    <>
+      <div className="field-row">
+        <input
+          className="input secret"
+          type="password"
+          placeholder="Paste your Deepgram API key"
+          value={key}
+          onChange={(e) => setKey(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && save()}
+          spellCheck={false}
+          autoFocus={!hasKey}
+        />
+        <button className="btn primary" onClick={save} disabled={busy || !key.trim()}>
+          {busy ? <CircleNotch size={15} className="spin" /> : <Key size={15} />} Save
+        </button>
+      </div>
+      {error ? <p className="form-error">{error}</p> : null}
+    </>
+  );
+}
+
+function Setup({ onSaved, say }: { onSaved: () => void; say: Say }) {
+  return (
+    <div className="setup">
+      <img className="empty-mark" src="/logo.svg" alt="" />
+      <h2 className="page-title" style={{ marginTop: 22 }}>
+        Connect Deepgram
+      </h2>
+      <p className="page-lead">Fono sends each call to Deepgram once it ends. One key, saved in your Mac's Keychain.</p>
+      <ol>
+        <li>Open console.deepgram.com and sign in.</li>
+        <li>Go to API Keys and create a key with the Member role.</li>
+        <li>Paste it below. Fono checks it with Deepgram before saving.</li>
+      </ol>
+      <KeyField hasKey={false} onSaved={onSaved} say={say} />
+    </div>
+  );
+}
+
+function SettingsPage({ overview, onSaved, say }: { overview: Overview; onSaved: () => void; say: Say }) {
+  const [settings, setSettings] = useState<Settings>(overview.settings);
+
+  const update = async (next: Settings) => {
+    setSettings(next);
+    await api.saveSettings(next);
+    onSaved();
+  };
+
+  return (
+    <>
+      <h1 className="page-title">Settings</h1>
+      <p className="page-lead">Recordings are kept in {overview.folder}.</p>
+
+      <div className="field">
+        <div className="field-label">Deepgram</div>
+        <p className="field-help">Calls are transcribed with Nova-3 after you stop recording.</p>
+        <KeyField hasKey={overview.hasKey} onSaved={onSaved} say={say} />
+      </div>
+
+      <div className="field">
+        <div className="field-label">Your name</div>
+        <p className="field-help">How you appear in transcripts. Everyone else starts as Speaker 1, 2, and so on.</p>
+        <div className="field-row">
+          <input
+            className="input"
+            value={settings.name}
+            onChange={(e) => setSettings({ ...settings, name: e.target.value })}
+            onBlur={() => update({ ...settings, name: settings.name.trim() || "Me" })}
+            spellCheck={false}
+          />
+        </div>
+      </div>
+
+      <div className="field">
+        <div className="field-label">Language</div>
+        <p className="field-help">Auto handles calls that switch between languages, at slightly lower accuracy.</p>
+        <div className="field-row">
+          <select className="select" value={settings.language} onChange={(e) => update({ ...settings, language: e.target.value })}>
+            {LANGUAGES.map(([code, label]) => (
+              <option key={code} value={code}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      <div className="field">
+        <div className="field-label">Shortcut</div>
+        <p className="field-help">
+          <span className="kbd">⌥⌘R</span> starts and stops a recording from any app. Closing the window keeps Fono in the menu bar.
+        </p>
+      </div>
+
+      <div className="field">
+        <div className="field-label">Good to know</div>
+        <p className="field-help">
+          Headphones give the cleanest transcript; on speakers Fono drops the other side's voice picked up by your microphone.
+          Florida and several other states require everyone's consent to record a call.
+        </p>
+      </div>
+    </>
+  );
+}

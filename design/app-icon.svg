@@ -1,0 +1,10 @@
+<svg width="1024" height="1024" viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#17A866"/><stop offset="1" stop-color="#0A6A41"/></linearGradient>
+<linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity="0.18"/><stop offset="0.5" stop-color="#ffffff" stop-opacity="0"/></linearGradient>
+</defs>
+<rect x="100" y="100" width="824" height="824" rx="185" fill="url(#g)"/>
+<rect x="100" y="100" width="824" height="824" rx="185" fill="url(#s)"/>
+<rect x="100.5" y="100.5" width="823" height="823" rx="184.5" fill="none" stroke="#ffffff" stroke-opacity="0.12"/>
+<g transform="translate(277 275) scale(4.7)" fill="#ffffff"><path d="M43.7424 75.0687H12.5199V87.6028H100V100.137C66.6667 100.137 33.3333 100.137 0 100.137V62.53H31.2224V37.6121H12.5199V50.1508H0V25.0781H43.7424V75.0734V75.0687Z"/><path d="M100 37.6114H68.7025V62.5292H87.4801V49.9905H100V75.0633H56.2576C56.2576 58.3967 56.1825 41.7347 56.1825 25.068H87.4801V12.534H0V0H100V37.6067V37.6114Z"/></g>
+</svg>

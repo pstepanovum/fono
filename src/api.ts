@@ -1,0 +1,55 @@
+import { invoke as tauriInvoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+
+export type Status = "recording" | "saving" | "transcribing" | "ready" | "failed";
+
+export type Call = {
+  id: string;
+  title: string;
+  createdAt: string;
+  durationSecs: number;
+  status: Status;
+  error?: string | null;
+  warning?: string | null;
+  devices?: string | null;
+  speakers: Record<string, string>;
+};
+
+export type Utterance = { start: number; end: number; channel: number; speaker: number; text: string };
+
+export type CallDetail = Call & { utterances: Utterance[]; folder: string };
+
+export type Settings = { name: string; language: string };
+
+export type Overview = { hasKey: boolean; settings: Settings; folder: string; recordingCall: string | null };
+
+export type Live = { callId: string; elapsedSecs: number; mic: number; system: number; systemOk: boolean };
+
+const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+
+// Outside the app (a browser during development) the UI runs on sample data, for design work and screenshots.
+const invoke: typeof tauriInvoke = inTauri || !import.meta.env.DEV ? tauriInvoke : (cmd, args) => import("./mock").then((m) => m.invoke(cmd, args)) as never;
+
+/** Subscribes to an event from the core; returns the unsubscribe. */
+export function on<T>(event: string, handler: (payload: T) => void): () => void {
+  if (!inTauri) return () => {};
+  const off = listen<T>(event, (e) => handler(e.payload));
+  return () => void off.then((f) => f());
+}
+
+export const api = {
+  overview: () => invoke<Overview>("overview"),
+  saveSettings: (settings: Settings) => invoke<void>("save_settings", { settings }),
+  saveApiKey: (key: string) => invoke<void>("save_api_key", { key }),
+  removeApiKey: () => invoke<void>("remove_api_key"),
+  start: () => invoke<Call>("start_recording"),
+  stop: () => invoke<Call | null>("stop_recording"),
+  live: () => invoke<Live | null>("recording_status"),
+  list: () => invoke<Call[]>("list_calls"),
+  get: (id: string) => invoke<CallDetail>("get_call", { id }),
+  rename: (id: string, title: string) => invoke<Call>("rename_call", { id, title }),
+  renameSpeaker: (id: string, key: string, name: string) => invoke<Call>("rename_speaker", { id, key, name }),
+  remove: (id: string) => invoke<void>("delete_call", { id }),
+  retranscribe: (id: string) => invoke<void>("retranscribe", { id }),
+  reveal: (id?: string) => invoke<void>("reveal", { id: id ?? null }),
+};
