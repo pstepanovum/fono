@@ -1,7 +1,9 @@
 mod audio;
 mod deepgram;
 mod format;
+mod importer;
 mod integrations;
+mod transcribe;
 pub mod mcp;
 mod store;
 mod systap;
@@ -161,44 +163,11 @@ fn stop(app: &AppHandle) -> anyhow::Result<Option<Call>> {
     Ok(Some(call))
 }
 
-/// Sends the call's audio to Deepgram and stores the transcript. Runs on a worker thread.
+/// Sends the call's audio to Deepgram and stores the transcript, telling the window as it goes.
+/// Runs on a worker thread.
 fn transcribe_now(app: &AppHandle, call_id: &str) {
-    let Some(key) = store::api_key() else {
-        let _ = store::update(call_id, |c| {
-            c.status = Status::Failed;
-            c.error = Some("Add your Deepgram key in Settings, then press Transcribe.".into());
-        });
-        changed(app);
-        return;
-    };
-    let _ = store::update(call_id, |c| {
-        c.status = Status::Transcribing;
-        c.error = None;
-    });
-    changed(app);
-
-    let settings = store::load_settings(&config_dir(app));
-    let result = store::audio_path(call_id)
-        .and_then(|path| Ok(std::fs::read(path)?))
-        .and_then(|bytes| tauri::async_runtime::block_on(deepgram::transcribe(&key, bytes, &settings.language)))
-        .map(|mut utterances| {
-            if !settings.room_speakers {
-                deepgram::mic_is_one_person(&mut utterances);
-            }
-            utterances
-        });
-    match result.and_then(|utterances| store::save_transcript(call_id, &utterances)) {
-        Ok(()) => {
-            let _ = store::update(call_id, |c| c.status = Status::Ready);
-        }
-        Err(e) => {
-            let _ = store::update(call_id, |c| {
-                c.status = Status::Failed;
-                c.error = Some(format!("{e:#}"));
-            });
-        }
-    }
-    changed(app);
+    let app2 = app.clone();
+    let _ = transcribe::run(call_id, move || changed(&app2));
 }
 
 /// Quitting mid-call keeps the audio: it is saved here, and the call waits for Transcribe.
@@ -438,6 +407,39 @@ async fn waveform(id: String, bins: usize) -> CmdResult<Waveform> {
         .map_err(|e| format!("{e:#}"))
 }
 
+/// Imports audio or video files: each becomes a call right away, then is decoded and transcribed in turn.
+#[tauri::command]
+fn import_files(app: AppHandle, paths: Vec<String>) -> CmdResult<Vec<Call>> {
+    let mut calls = Vec::new();
+    let mut errors = Vec::new();
+    for path in &paths {
+        match importer::begin(std::path::Path::new(path), None) {
+            Ok(call) => calls.push((call, path.clone())),
+            Err(e) => errors.push(format!("{e:#}")),
+        }
+    }
+    if calls.is_empty() {
+        return Err(errors.join("; "));
+    }
+    changed(&app);
+    let created: Vec<Call> = calls.iter().map(|(c, _)| c.clone()).collect();
+    std::thread::spawn(move || {
+        for (call, path) in calls {
+            if importer::finish(&call.id, std::path::Path::new(&path)).is_ok() {
+                transcribe_now(&app, &call.id);
+            } else {
+                changed(&app);
+            }
+        }
+    });
+    Ok(created)
+}
+
+#[tauri::command]
+fn import_extensions() -> Vec<&'static str> {
+    importer::EXTENSIONS.to_vec()
+}
+
 /// Errors from the window, kept in ui.log next to the settings for diagnosis.
 #[tauri::command]
 fn quit_app(app: AppHandle) {
@@ -550,39 +552,16 @@ pub fn transcribe_cli(target: &str) {
         } else {
             target.to_string()
         };
-        let key = store::api_key().ok_or_else(|| anyhow::anyhow!("No Deepgram key in the Keychain"))?;
-        let settings = store::load_settings(&store::config_dir());
-        store::update(&id, |c| {
-            c.status = Status::Transcribing;
-            c.error = None;
-        })?;
-        let bytes = std::fs::read(store::audio_path(&id)?)?;
         let started = std::time::Instant::now();
-        let result = tauri::async_runtime::block_on(deepgram::transcribe(&key, bytes, &settings.language)).map(|mut utterances| {
-            if !settings.room_speakers {
-                deepgram::mic_is_one_person(&mut utterances);
-            }
-            utterances
-        });
-        match result {
-            Ok(utterances) => {
-                store::save_transcript(&id, &utterances)?;
-                let call = store::update(&id, |c| c.status = Status::Ready)?;
-                Ok(serde_json::json!({
-                    "id": id,
-                    "seconds": started.elapsed().as_secs_f64(),
-                    "lines": utterances.len(),
-                    "transcript": format::transcript_text(&call, &utterances, &settings.name),
-                }))
-            }
-            Err(e) => {
-                store::update(&id, |c| {
-                    c.status = Status::Failed;
-                    c.error = Some(format!("{e:#}"));
-                })?;
-                Err(e)
-            }
-        }
+        let utterances = transcribe::run(&id, || {})?;
+        let settings = store::load_settings(&store::config_dir());
+        let call = store::load(&id)?;
+        Ok(serde_json::json!({
+            "id": id,
+            "seconds": started.elapsed().as_secs_f64(),
+            "lines": utterances.len(),
+            "transcript": format::transcript_text(&call, &utterances, &settings.name),
+        }))
     })()
     .unwrap_or_else(|e| serde_json::json!({ "error": format!("{e:#}") }));
     let json = serde_json::to_string_pretty(&report).unwrap_or_default();
@@ -603,6 +582,7 @@ pub fn run() {
                 })
                 .build(),
         )
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--hidden"])))
         .manage(AppState::default())
         .setup(move |app| {
@@ -670,6 +650,8 @@ pub fn run() {
             playback_audio,
             waveform,
             ui_log,
+            import_files,
+            import_extensions,
             quit_app,
             set_launch_at_login,
             delete_call,

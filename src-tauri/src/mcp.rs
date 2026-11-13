@@ -2,8 +2,9 @@
 //! instead of having transcripts pasted in. Started as `Fono --mcp` by the
 //! agent; it opens no window and reads the same folders the app writes.
 //!
-//! Everything stays on this Mac: the server only reads and renames calls in
-//! ~/Documents/Fono. It cannot record, delete, or reach the network.
+//! The server reads and renames calls, and can import an audio or video file
+//! and transcribe it. It cannot record, delete, or send anything anywhere except
+//! the audio itself to Deepgram for transcription, as the app does.
 
 use std::io::{BufRead, Write};
 
@@ -15,7 +16,10 @@ const INSTRUCTIONS: &str = "Fono holds the owner's recorded calls, transcribed w
 Use search_calls to find a call by topic, person, or words said; list_calls for the most recent ones; \
 get_transcript for the full text (pass \"latest\" for the newest call). Speaker 0 on the microphone is the owner; \
 others start as Speaker 1, 2, and so on until renamed. When the transcript makes it clear who a speaker is, \
-offer to name them with rename_speaker. These are private conversations: summarise or quote them for the owner, \
+offer to name them with rename_speaker. To transcribe a recording made elsewhere (an mp3, m4a, wav, \
+mp4 or mov on this Mac, e.g. audio you extracted), call import_audio with its absolute path: it becomes a call \
+in Fono and the transcript comes back with speakers; everyone in an imported file starts as Speaker 1, 2, \
+so ask the owner who is who if it is not clear. These are private conversations: summarise or quote them for the owner, \
 and do not paste them anywhere else unless asked.";
 
 fn tools() -> Value {
@@ -56,6 +60,23 @@ fn tools() -> Value {
             "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true }
         },
         {
+            "name": "import_audio",
+            "description": "Bring an audio or video file on this Mac (mp3, m4a, wav, aiff, flac, ogg, opus, mp4, mov, mkv, webm) into Fono and transcribe it with speakers. Returns the call id and the transcript. Takes about as long as Deepgram needs, usually under a minute.",
+            "inputSchema": { "type": "object", "required": ["path"], "properties": {
+                "path": { "type": "string", "description": "Absolute path to the file (~ is allowed)." },
+                "title": { "type": "string", "description": "A title for the call; defaults to the file name." }
+            }},
+            "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": true }
+        },
+        {
+            "name": "transcribe_call",
+            "description": "Transcribe a call again, e.g. one that failed or after changing the language in Fono. Returns the new transcript.",
+            "inputSchema": { "type": "object", "required": ["id"], "properties": {
+                "id": { "type": "string", "description": "The call id, or \"latest\"." }
+            }},
+            "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true }
+        },
+        {
             "name": "merge_speakers",
             "description": "Fold one speaker into another in a call, when the transcript split one person in two (e.g. \"Pavel (room 2)\" is really Pavel). Their lines take the other speaker's name.",
             "inputSchema": { "type": "object", "required": ["id", "speaker", "into"], "properties": {
@@ -89,6 +110,14 @@ fn resolve(id: &str) -> Result<String, String> {
             .find(|c| c.status == store::Status::Ready)
             .map(|c| c.id)
             .ok_or_else(|| "No transcribed calls yet.".to_string());
+    }
+    store::load(id).map(|c| c.id).map_err(|_| format!("No call with id \"{id}\". Use list_calls or search_calls to find one."))
+}
+
+/// Like `resolve`, but "latest" means the newest call whatever its state (to retry a failed one).
+fn resolve_any(id: &str) -> Result<String, String> {
+    if id == "latest" {
+        return store::list().map_err(|e| e.to_string())?.into_iter().next().map(|c| c.id).ok_or_else(|| "No calls yet.".to_string());
     }
     store::load(id).map(|c| c.id).map_err(|_| format!("No call with id \"{id}\". Use list_calls or search_calls to find one."))
 }
@@ -174,6 +203,28 @@ fn call_tool(name: &str, args: &Value) -> Result<String, String> {
             })
             .map_err(|e| e.to_string())?;
             Ok(if name.is_empty() { format!("{wanted} is back to the default name.") } else { format!("{wanted} is now {name}.") })
+        }
+        "import_audio" => {
+            let raw = text("path")?;
+            let path = match raw.strip_prefix("~/") {
+                Some(rest) => dirs::home_dir().unwrap_or_default().join(rest),
+                None => std::path::PathBuf::from(&raw),
+            };
+            let title = args.get("title").and_then(Value::as_str).map(str::to_string);
+            let call = crate::importer::begin(&path, title).map_err(|e| format!("{e:#}"))?;
+            crate::importer::finish(&call.id, &path).map_err(|e| format!("{e:#}"))?;
+            let utterances = crate::transcribe::run(&call.id, || {}).map_err(|e| format!("Imported as call {}, but transcription failed: {e:#}", call.id))?;
+            let call = store::load(&call.id).map_err(|e| e.to_string())?;
+            if utterances.is_empty() {
+                return Ok(format!("Imported as call {}. No speech was found in it.", call.id));
+            }
+            Ok(format!("Imported as call {}.\n\n{}", call.id, format::transcript_text(&call, &utterances, &me)))
+        }
+        "transcribe_call" => {
+            let id = resolve_any(&text("id")?)?;
+            let utterances = crate::transcribe::run(&id, || {}).map_err(|e| format!("{e:#}"))?;
+            let call = store::load(&id).map_err(|e| e.to_string())?;
+            Ok(format::transcript_text(&call, &utterances, &me))
         }
         "merge_speakers" => {
             let id = resolve(&text("id")?)?;
@@ -270,7 +321,7 @@ mod tests {
         assert_eq!(init["result"]["serverInfo"]["name"], "fono");
         assert!(handle(&json!({"jsonrpc":"2.0","method":"notifications/initialized"})).is_none());
         let tools = handle(&json!({"jsonrpc":"2.0","id":2,"method":"tools/list"})).unwrap();
-        assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 6);
+        assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 8);
         let bad = handle(&json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_transcript","arguments":{"id":"../etc"}}})).unwrap();
         assert_eq!(bad["result"]["isError"], true);
     }

@@ -18,6 +18,7 @@ import {
   Pause,
   ArrowsMerge,
   ClockClockwise,
+  UploadSimple,
   ClockCounterClockwise,
 } from "@phosphor-icons/react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -164,6 +165,31 @@ export default function App() {
   }, [recording]);
 
   const goHome = useCallback(() => setView({ kind: "home" }), []);
+
+  // Import: the picker, or files dropped anywhere on the window.
+  const [dropping, setDropping] = useState(false);
+  const importPaths = useCallback(
+    async (paths: string[]) => {
+      if (paths.length === 0) return;
+      try {
+        const created = await api.importFiles(paths);
+        if (created[0]) setView({ kind: "call", id: created[0].id });
+        say(created.length === 1 ? "Importing. The transcript follows." : `Importing ${created.length} files`);
+        await refresh();
+      } catch (e) {
+        say(String(e), "bad");
+      }
+    },
+    [refresh, say],
+  );
+  useEffect(() => {
+    let off: (() => void) | undefined;
+    api.onFileDrop(({ over, paths }) => {
+      setDropping(over);
+      if (paths) importPaths(paths);
+    }).then((f) => (off = f));
+    return () => off?.();
+  }, [importPaths]);
   const goSettings = useCallback(() => setView({ kind: "settings" }), []);
 
   const start = async () => {
@@ -208,6 +234,9 @@ export default function App() {
                 <span className="hint">⌥⌘R</span>
               </button>
               <MicPicker settings={overview.settings} onSaved={refresh} compact />
+              <button className="import-btn" onClick={async () => importPaths(await api.pickFiles())}>
+                <UploadSimple size={14} /> Import audio or video
+              </button>
             </>
           )}
         </div>
@@ -307,6 +336,16 @@ export default function App() {
         )}
       </main>
 
+      {dropping ? (
+        <div className="drop">
+          <div className="drop-box">
+            <UploadSimple size={28} />
+            <strong>Drop to transcribe</strong>
+            <span>Audio or video: mp3, m4a, wav, mp4, mov and more</span>
+          </div>
+        </div>
+      ) : null}
+
       {toast ? (
         <div className={`toast ${toast.tone}`}>
           {toast.tone === "good" ? <CheckCircle size={16} weight="fill" /> : <Warning size={16} />}
@@ -382,7 +421,7 @@ function StatusChip({ status }: { status: Call["status"] }) {
   if (status === "saving" || status === "transcribing")
     return (
       <span className="chip">
-        <CircleNotch size={10} className="spin" /> {status === "saving" ? "Saving" : "Transcribing"}
+        <CircleNotch size={10} className="spin" /> {status === "saving" ? "Preparing" : "Transcribing"}
       </span>
     );
   if (status === "failed") return <span className="chip bad">Needs attention</span>;
@@ -567,7 +606,7 @@ function CallView(props: {
       ) : busy ? (
         <div className="working">
           <CircleNotch size={26} className="spin" color="var(--accent)" />
-          <h3>{call.status === "saving" ? "Saving the audio" : "Transcribing"}</h3>
+          <h3>{call.status === "saving" ? "Preparing the audio" : "Transcribing"}</h3>
           <div>{call.status === "transcribing" ? "Usually 10 to 30 seconds." : ""}</div>
         </div>
       ) : turns.length === 0 && call.status === "ready" ? (
@@ -1204,7 +1243,7 @@ function Empty() {
         <h2>Ready when the call starts</h2>
         <p>
           Press Record, or <span className="kbd">⌥⌘R</span> from any app. Fono records your microphone and your Mac's sound, then
-          writes the transcript with every speaker.
+          writes the transcript with every speaker. Or drop an audio or video file here.
         </p>
         <div className="empty-check">
           <AudioCheck />

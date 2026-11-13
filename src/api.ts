@@ -78,6 +78,26 @@ export const api = {
   waveform: (id: string, bins: number) => invoke<{ mic: number[]; system: number[] }>("waveform", { id, bins }),
   log: (message: string) => invoke<void>("ui_log", { message }).catch(() => {}),
   quit: () => invoke<void>("quit_app"),
+  importFiles: (paths: string[]) => invoke<Call[]>("import_files", { paths }),
+  /** Opens the file picker for audio and video; resolves to the chosen paths. */
+  pickFiles: async () => {
+    if (!inTauri) return [];
+    const { open } = await import("@tauri-apps/plugin-dialog");
+    const exts = await invoke<string[]>("import_extensions");
+    const chosen = await open({ multiple: true, filters: [{ name: "Audio and video", extensions: exts }] });
+    return chosen ? (Array.isArray(chosen) ? chosen : [chosen]) : [];
+  },
+  /** Files dropped on the window: `over` while dragging, then the paths on drop. */
+  onFileDrop: async (handler: (event: { over: boolean; paths?: string[] }) => void) => {
+    if (!inTauri) return () => {};
+    const { getCurrentWebview } = await import("@tauri-apps/api/webview");
+    return getCurrentWebview().onDragDropEvent((e) => {
+      const p = e.payload;
+      if (p.type === "enter" || p.type === "over") handler({ over: true });
+      else if (p.type === "drop") handler({ over: false, paths: p.paths });
+      else handler({ over: false });
+    });
+  },
   setLaunchAtLogin: (enabled: boolean) => invoke<boolean>("set_launch_at_login", { enabled }),
   switchMicrophone: (microphone: string | null) => invoke<void>("switch_microphone", { microphone }),
   mcpConnect: (which: "claude-code" | "claude-desktop") => invoke<McpStatus>("mcp_connect", { which }),

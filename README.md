@@ -10,7 +10,9 @@ Record a call on your Mac, get the transcript with every speaker.
 
 ## MCP
 
-`Fono --mcp` is a local stdio MCP server over the same folders (list, search, read transcripts, rename speakers and calls). It opens no window and has no network access.
+`Fono --mcp` is a local stdio MCP server over the same folders: list, search and read calls, rename and merge speakers, rename calls, `import_audio` (any audio or video file on the Mac, transcribed and returned with speakers) and `transcribe_call`. It opens no window, cannot record or delete, and sends nothing anywhere except audio to Deepgram for transcription.
+
+**Import:** the Import button or a file dropped on the window brings in mp3, m4a, wav, aiff, flac, ogg, opus, mp4, mov (decoded by macOS) and mkv, webm (via ffmpeg when installed).
 
 ```
 claude mcp add --scope user fono -- /Applications/Fono.app/Contents/MacOS/fono --mcp
