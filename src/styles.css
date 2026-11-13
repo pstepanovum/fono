@@ -1141,3 +1141,115 @@ a:hover {
   border-color: var(--accent);
   color: var(--text);
 }
+
+/* ---------- Mic meter and MCP ---------- */
+
+.mic-box {
+  display: grid;
+  gap: 8px;
+}
+
+.mic-meter {
+  display: grid;
+  gap: 6px;
+}
+
+.mic-meter.compact {
+  gap: 4px;
+  padding: 0 2px;
+}
+
+.mic-meter-track {
+  height: 6px;
+  border-radius: 2px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.mic-meter.compact .mic-meter-track {
+  height: 3px;
+}
+
+.mic-meter-fill {
+  height: 100%;
+  background: var(--accent);
+  transition: width 80ms linear;
+}
+
+.mic-meter-note {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.mic-meter.compact .mic-meter-note {
+  font-size: 11.5px;
+}
+
+.mic-meter-note.good {
+  color: var(--accent);
+}
+
+.mic-meter-note.warn {
+  color: var(--warn);
+}
+
+.mic-meter-note.bad {
+  color: var(--rec);
+}
+
+.mcp-rows {
+  display: grid;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--raised);
+}
+
+.mcp-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 48px;
+  padding: 8px 12px;
+}
+
+.mcp-row + .mcp-row {
+  border-top: 1px solid var(--line);
+}
+
+.mcp-name {
+  font-weight: 600;
+}
+
+.mcp-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.mcp-state.ok {
+  color: var(--accent);
+}
+
+.mcp-state.muted {
+  color: var(--faint);
+}
+
+.mcp-command {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  height: 40px;
+  padding: 0 12px;
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--bg);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  user-select: text;
+  -webkit-user-select: text;
+}

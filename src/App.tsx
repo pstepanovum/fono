@@ -17,7 +17,7 @@ import {
 } from "@phosphor-icons/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { api, on, type Check, type Hit, type Microphone as Mic, type Call, type CallDetail, type Live, type Overview, type Settings } from "./api";
+import { api, on, type Check, type Hit, type McpStatus, type Microphone as Mic, type Call, type CallDetail, type Live, type Overview, type Settings } from "./api";
 import { blocks, clock, duration, speakerColor, speakerName, speakersOf, toText, when } from "./transcript";
 
 type View = { kind: "call"; id: string } | { kind: "settings" } | { kind: "home" };
@@ -615,18 +615,36 @@ function MicPicker({ settings, onSaved, compact }: { settings: Settings; onSaved
   const fallback = mics.find((m) => m.isDefault)?.name;
   const missing = chosen && mics.length > 0 && !mics.some((m) => m.name === chosen);
 
+  // In Settings the meter runs while the page is open; under Record it wakes for a few seconds after
+  // a change (or a click on the picker), so the Mac's microphone light is not left on.
+  const [awake, setAwake] = useState(!compact);
+  const wakeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const wake = () => {
+    setAwake(true);
+    if (wakeTimer.current) clearTimeout(wakeTimer.current);
+    if (compact) wakeTimer.current = setTimeout(() => setAwake(false), 8000);
+  };
+  useEffect(() => () => {
+    if (wakeTimer.current) clearTimeout(wakeTimer.current);
+  }, []);
+
   const choose = async (value: string) => {
     await api.saveSettings({ ...settings, microphone: value || null });
     onSaved();
+    wake();
   };
 
   return (
+    <div className={compact ? "mic-box compact" : "mic-box"}>
     <div className={compact ? "mic-pick compact" : "mic-pick"}>
       {compact ? <Microphone size={14} className="mic-pick-icon" /> : null}
       <select
         className={compact ? "mic-select" : "select"}
         value={chosen}
-        onMouseDown={load}
+        onMouseDown={() => {
+          load();
+          wake();
+        }}
         onFocus={load}
         onChange={(e) => choose(e.target.value)}
         title="Microphone"
@@ -640,6 +658,138 @@ function MicPicker({ settings, onSaved, compact }: { settings: Settings; onSaved
         {missing ? <option value={chosen}>{chosen} (not connected)</option> : null}
       </select>
     </div>
+      {awake ? <MicMeter key={chosen} compact={compact} /> : null}
+    </div>
+  );
+}
+
+// Meters share one preview stream in the core: the first to appear starts it, the last to go stops it.
+let meters = 0;
+function meterOpened() {
+  meters += 1;
+  return api.previewStart();
+}
+function meterClosed() {
+  meters = Math.max(0, meters - 1);
+  if (meters === 0) api.previewStop();
+}
+
+/** The live input level of the chosen microphone, with a plain verdict. */
+function MicMeter({ compact }: { compact?: boolean }) {
+  const [level, setLevel] = useState(0);
+  const [recent, setRecent] = useState(0);
+  const [error, setError] = useState("");
+  const history = useRef<number[]>([]);
+
+  useEffect(() => {
+    let alive = true;
+    let timer: ReturnType<typeof setInterval> | null = null;
+    meterOpened()
+      .then(() => {
+        timer = setInterval(async () => {
+          const reading = await api.previewLevel();
+          if (!alive || !reading) return;
+          history.current = [...history.current.slice(-24), reading.level];
+          setLevel((prev) => Math.max(reading.level, prev * 0.8));
+          setRecent(Math.max(...history.current));
+        }, 80);
+      })
+      .catch((e) => alive && setError(String(e)));
+    return () => {
+      alive = false;
+      if (timer) clearInterval(timer);
+      meterClosed();
+    };
+  }, []);
+
+  if (error) return <div className="mic-meter-note bad">{error}</div>;
+  const verdict =
+    history.current.length < 6
+      ? { text: "Listening…", tone: "" }
+      : recent === 0
+        ? { text: "No signal. This mic is muted, closed, or not the one you use.", tone: "bad" }
+        : recent < 0.02
+          ? { text: "Very quiet. Speak, or turn the gain up.", tone: "warn" }
+          : recent > 0.97
+            ? { text: "Too loud, it clips. Turn the gain down.", tone: "warn" }
+            : { text: "Picking you up.", tone: "good" };
+
+  return (
+    <div className={compact ? "mic-meter compact" : "mic-meter"}>
+      <div className="mic-meter-track">
+        <div className="mic-meter-fill" style={{ width: `${Math.min(100, Math.sqrt(level) * 120)}%` }} />
+      </div>
+      <div className={`mic-meter-note ${verdict.tone}`}>{verdict.text}</div>
+    </div>
+  );
+}
+
+/** Lets agents read calls: shows whether Claude Code and Claude Desktop have Fono, and connects them. */
+function McpSection({ say }: { say: Say }) {
+  const [status, setStatus] = useState<McpStatus | null>(null);
+  const [busy, setBusy] = useState("");
+  useEffect(() => {
+    api.mcpStatus().then(setStatus).catch(() => {});
+  }, []);
+
+  const connect = async (which: "claude-code" | "claude-desktop") => {
+    setBusy(which);
+    try {
+      setStatus(await api.mcpConnect(which));
+      say(which === "claude-desktop" ? "Added. Restart Claude Desktop to load Fono." : "Connected. New chats in Claude Code can read your calls.");
+    } catch (e) {
+      say(String(e), "bad");
+    } finally {
+      setBusy("");
+    }
+  };
+
+  if (!status) return null;
+  const rows: [string, "claude-code" | "claude-desktop", typeof status.claudeCode][] = [
+    ["Claude Code", "claude-code", status.claudeCode],
+    ["Claude Desktop", "claude-desktop", status.claudeDesktop],
+  ];
+  const line = `${status.command} --mcp`;
+
+  return (
+    <>
+      <div className="mcp-rows">
+        {rows.map(([label, which, t]) => (
+          <div className="mcp-row" key={which}>
+            <span className="mcp-name">{label}</span>
+            {!t.installed ? (
+              <span className="mcp-state muted">Not installed</span>
+            ) : t.connected && !t.stale ? (
+              <span className="mcp-state ok">
+                <CheckCircle size={15} weight="fill" /> Connected
+              </span>
+            ) : (
+              <button className="btn" onClick={() => connect(which)} disabled={busy !== ""}>
+                {busy === which ? <CircleNotch size={14} className="spin" /> : null}
+                {t.stale ? "Update" : "Connect"}
+              </button>
+            )}
+          </div>
+        ))}
+      </div>
+      <p className="field-help">For any other agent, run this command over stdio:</p>
+      <div className="field-row">
+        <code className="mcp-command">{line}</code>
+        <button
+          className="btn"
+          onClick={async () => {
+            await navigator.clipboard.writeText(line);
+            say("Command copied");
+          }}
+        >
+          <Copy size={14} /> Copy
+        </button>
+      </div>
+      <p className="field-help">
+        Agents can list and search calls, read transcripts, and rename calls and speakers. They cannot record, delete, or send anything
+        anywhere; it all stays on this Mac.
+      </p>
+    </>
   );
 }
 
@@ -854,6 +1004,12 @@ function SettingsPage({ overview, onSaved, say }: { overview: Overview; onSaved:
             ))}
           </select>
         </div>
+      </div>
+
+      <div className="field">
+        <div className="field-label">Agent access (MCP)</div>
+        <p className="field-help">Let Claude read your calls directly, so you can ask “summarize my last call” instead of pasting.</p>
+        <McpSection say={say} />
       </div>
 
       <div className="field">

@@ -72,6 +72,16 @@ export async function invoke(cmd: string, _args?: unknown): Promise<unknown> {
         { name: "Scarlett Solo USB", isDefault: false },
         { name: "AirPods Pro", isDefault: false },
       ];
+    case "mic_preview_start":
+      return "Scarlett Solo USB";
+    case "mic_preview_level":
+      return { name: "Scarlett Solo USB", level: Math.abs(Math.sin(Date.now() / 300)) * 0.4 };
+    case "mcp_status":
+      return {
+        command: "/Applications/Fono.app/Contents/MacOS/fono",
+        claudeCode: { installed: true, connected: true, stale: false },
+        claudeDesktop: { installed: true, connected: false, stale: false },
+      };
     case "check_audio":
       await new Promise((r) => setTimeout(r, 1500));
       return { systemOk: true, micOk: true, systemPeak: 0.4, micPeak: 0.1, output: "External Headphones", microphone: "External Microphone" };

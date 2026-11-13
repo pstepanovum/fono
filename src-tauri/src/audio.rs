@@ -502,6 +502,31 @@ pub fn channel_peaks(flac: &Path) -> Result<(f32, f32)> {
     Ok((left as f32 / i16::MAX as f32, right as f32 / i16::MAX as f32))
 }
 
+/// A short-lived microphone stream for the level meter next to the picker. Only one runs, and
+/// only while the picker is on screen, so the Mac's microphone light is not left on.
+pub struct Preview {
+    _stream: cpal::Stream,
+    levels: Arc<Levels>,
+    pub name: String,
+    _drain: JoinHandle<()>,
+}
+
+impl Preview {
+    pub fn start(microphone: Option<&str>) -> Result<Self> {
+        let device = microphone.and_then(find_microphone).or_else(|| cpal::default_host().default_input_device()).ok_or_else(|| anyhow!("No microphone found"))?;
+        let levels = Arc::new(Levels::default());
+        let (tx, rx) = mpsc::channel::<Msg>();
+        let (stream, _) = open_mic(&device, tx, levels.clone())?;
+        // Nothing is kept; the samples only feed the meter.
+        let drain = std::thread::spawn(move || for _ in rx {});
+        Ok(Self { _stream: stream, levels, name: device_name(&device), _drain: drain })
+    }
+
+    pub fn level(&self) -> f32 {
+        self.levels.take(Track::Mic)
+    }
+}
+
 /// A microphone the user can choose. Fono's own capture devices and macOS's hidden aggregates are left out.
 #[derive(Debug, serde::Serialize)]
 #[serde(rename_all = "camelCase")]

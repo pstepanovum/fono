@@ -1,6 +1,7 @@
 mod audio;
 mod deepgram;
 mod format;
+mod integrations;
 pub mod mcp;
 mod store;
 mod systap;
@@ -25,6 +26,7 @@ struct Active {
 #[derive(Default)]
 struct AppState {
     active: Mutex<Option<Active>>,
+    preview: Mutex<Option<audio::Preview>>,
 }
 
 struct TrayItems {
@@ -97,6 +99,8 @@ fn remove_api_key() -> CmdResult<()> {
 
 fn start(app: &AppHandle) -> anyhow::Result<Call> {
     let state = app.state::<AppState>();
+    // The meter's preview stream would hold the microphone too.
+    state.preview.lock().unwrap().take();
     let mut active = state.active.lock().unwrap();
     if let Some(a) = active.as_ref() {
         return store::load(&a.call_id);
@@ -274,6 +278,49 @@ async fn check_audio(state: tauri::State<'_, AppState>) -> CmdResult<audio::Chec
 #[tauri::command]
 async fn list_microphones() -> Vec<audio::Microphone> {
     tauri::async_runtime::spawn_blocking(audio::microphones).await.unwrap_or_default()
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PreviewLevel {
+    name: String,
+    level: f32,
+}
+
+/// Starts (or switches) the microphone level meter; a no-op while recording, whose own meter is live.
+#[tauri::command]
+fn mic_preview_start(state: tauri::State<AppState>) -> CmdResult<String> {
+    if state.active.lock().unwrap().is_some() {
+        return Ok(String::new());
+    }
+    let microphone = store::load_settings(&store::config_dir()).microphone;
+    let preview = audio::Preview::start(microphone.as_deref()).map_err(|e| format!("{e:#}"))?;
+    let name = preview.name.clone();
+    *state.preview.lock().unwrap() = Some(preview);
+    Ok(name)
+}
+
+#[tauri::command]
+fn mic_preview_level(state: tauri::State<AppState>) -> Option<PreviewLevel> {
+    state.preview.lock().unwrap().as_ref().map(|p| PreviewLevel { name: p.name.clone(), level: p.level() })
+}
+
+#[tauri::command]
+fn mic_preview_stop(state: tauri::State<AppState>) {
+    state.preview.lock().unwrap().take();
+}
+
+#[tauri::command]
+fn mcp_status() -> integrations::Status {
+    integrations::status()
+}
+
+#[tauri::command]
+async fn mcp_connect(which: String) -> CmdResult<integrations::Status> {
+    tauri::async_runtime::spawn_blocking(move || integrations::connect(&which).map(|_| integrations::status()))
+        .await
+        .map_err(err)?
+        .map_err(|e| format!("{e:#}"))
 }
 
 #[tauri::command]
@@ -522,6 +569,11 @@ pub fn run() {
             reveal,
             check_audio,
             list_microphones,
+            mic_preview_start,
+            mic_preview_level,
+            mic_preview_stop,
+            mcp_status,
+            mcp_connect,
             open_privacy
         ])
         .build(tauri::generate_context!())

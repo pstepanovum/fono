@@ -25,6 +25,9 @@ export type Settings = { name: string; language: string; microphone?: string | n
 
 export type Microphone = { name: string; isDefault: boolean };
 
+export type McpTarget = { installed: boolean; connected: boolean; stale: boolean };
+export type McpStatus = { command: string; claudeCode: McpTarget; claudeDesktop: McpTarget };
+
 export type Overview = { hasKey: boolean; settings: Settings; folder: string; recordingCall: string | null };
 
 export type Live = { callId: string; elapsedSecs: number; mic: number; system: number; systemSilent: boolean; systemDown: boolean; micSilent: boolean };
@@ -61,5 +64,10 @@ export const api = {
   checkAudio: () => invoke<Check>("check_audio"),
   openPrivacy: () => invoke<void>("open_privacy"),
   microphones: () => invoke<Microphone[]>("list_microphones"),
+  previewStart: () => invoke<string>("mic_preview_start"),
+  previewLevel: () => invoke<{ name: string; level: number } | null>("mic_preview_level"),
+  previewStop: () => invoke<void>("mic_preview_stop"),
+  mcpStatus: () => invoke<McpStatus>("mcp_status"),
+  mcpConnect: (which: "claude-code" | "claude-desktop") => invoke<McpStatus>("mcp_connect", { which }),
   reveal: (id?: string) => invoke<void>("reveal", { id: id ?? null }),
 };
