@@ -41,6 +41,12 @@ pub struct Call {
     /// The microphone and the sound output that were recorded.
     #[serde(default)]
     pub devices: Option<String>,
+    /// The folder the call is filed in (Relvema, Business, Personal…), if any.
+    #[serde(default)]
+    pub folder: Option<String>,
+    /// Pinned calls stay at the top of the list.
+    #[serde(default)]
+    pub pinned: bool,
     /// Names given to speakers, keyed "channel:speaker" (0 is you, 1 is them).
     #[serde(default)]
     pub speakers: BTreeMap<String, String>,
@@ -52,7 +58,8 @@ pub struct CallDetail {
     #[serde(flatten)]
     pub call: Call,
     pub utterances: Vec<Utterance>,
-    pub folder: String,
+    /// Where the call lives on disk.
+    pub path: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -137,6 +144,8 @@ pub fn new_call() -> Result<Call> {
         error: None,
         warning: None,
         devices: None,
+        folder: None,
+        pinned: false,
         speakers: BTreeMap::new(),
     };
     save(&call)?;
@@ -179,7 +188,7 @@ pub fn detail(id: &str) -> Result<CallDetail> {
         .ok()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
         .unwrap_or_default();
-    Ok(CallDetail { call, utterances, folder: dir.to_string_lossy().into_owned() })
+    Ok(CallDetail { call, utterances, path: dir.to_string_lossy().into_owned() })
 }
 
 pub fn save_transcript(id: &str, utterances: &[Utterance]) -> Result<()> {
@@ -405,6 +414,92 @@ pub fn waveform(id: &str, bins: usize) -> Result<(Vec<f32>, Vec<f32>)> {
     }
     let _ = std::fs::write(&cache, serde_json::to_vec(&(&mic, &system))?);
     Ok((mic, system))
+}
+
+/// Folder names, in the order the owner arranged them. Kept in folders.json next to the settings;
+/// a folder also exists implicitly while any call is filed in it.
+pub fn folders() -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read(config_dir().join("folders.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    for call in list().unwrap_or_default() {
+        if let Some(f) = call.folder {
+            if !names.iter().any(|n| n.eq_ignore_ascii_case(&f)) {
+                names.push(f);
+            }
+        }
+    }
+    names
+}
+
+fn save_folders(names: &[String]) -> Result<()> {
+    std::fs::create_dir_all(config_dir())?;
+    std::fs::write(config_dir().join("folders.json"), serde_json::to_vec_pretty(names)?)?;
+    Ok(())
+}
+
+fn clean_folder_name(name: &str) -> Result<String> {
+    let name = name.trim().trim_matches('/').trim().to_string();
+    if name.is_empty() {
+        return Err(anyhow!("A folder needs a name"));
+    }
+    if name.chars().count() > 40 {
+        return Err(anyhow!("Keep folder names under 40 characters"));
+    }
+    Ok(name)
+}
+
+/// Adds a folder (case-insensitive match returns the existing one) and returns its name.
+pub fn add_folder(name: &str) -> Result<String> {
+    let name = clean_folder_name(name)?;
+    let mut names = folders();
+    if let Some(existing) = names.iter().find(|n| n.eq_ignore_ascii_case(&name)) {
+        return Ok(existing.clone());
+    }
+    names.push(name.clone());
+    save_folders(&names)?;
+    Ok(name)
+}
+
+/// Renames a folder and moves its calls with it.
+pub fn rename_folder(old: &str, new: &str) -> Result<()> {
+    let new = clean_folder_name(new)?;
+    let names: Vec<String> = folders().into_iter().map(|n| if n == old { new.clone() } else { n }).collect();
+    let mut seen = Vec::new();
+    for n in names {
+        if !seen.iter().any(|s: &String| s.eq_ignore_ascii_case(&n)) {
+            seen.push(n);
+        }
+    }
+    save_folders(&seen)?;
+    for call in list()? {
+        if call.folder.as_deref() == Some(old) {
+            update(&call.id, |c| c.folder = Some(new.clone()))?;
+        }
+    }
+    Ok(())
+}
+
+/// Deletes a folder; its calls stay, unfiled.
+pub fn delete_folder(name: &str) -> Result<()> {
+    for call in list()? {
+        if call.folder.as_deref() == Some(name) {
+            update(&call.id, |c| c.folder = None)?;
+        }
+    }
+    let names: Vec<String> = folders().into_iter().filter(|n| n != name).collect();
+    save_folders(&names)
+}
+
+/// Files a call in a folder (created if new); None or "" takes it out of any folder.
+pub fn set_folder(id: &str, folder: Option<&str>) -> Result<Call> {
+    let folder = match folder.map(str::trim).filter(|f| !f.is_empty()) {
+        Some(name) => Some(add_folder(name)?),
+        None => None,
+    };
+    update(id, |c| c.folder = folder)
+}
+
+pub fn set_pinned(id: &str, pinned: bool) -> Result<Call> {
+    update(id, |c| c.pinned = pinned)
 }
 
 #[cfg(test)]

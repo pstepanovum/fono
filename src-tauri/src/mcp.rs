@@ -28,7 +28,8 @@ fn tools() -> Value {
             "name": "list_calls",
             "description": "The most recent recorded calls, newest first: id, title, date, length, status, and who spoke.",
             "inputSchema": { "type": "object", "properties": {
-                "limit": { "type": "integer", "minimum": 1, "maximum": 200, "description": "How many calls (default 20)." }
+                "limit": { "type": "integer", "minimum": 1, "maximum": 200, "description": "How many calls (default 20)." },
+                "folder": { "type": "string", "description": "Only calls in this folder." }
             }},
             "annotations": { "readOnlyHint": true }
         },
@@ -37,7 +38,8 @@ fn tools() -> Value {
             "description": "Find calls by words in the title, a speaker's name, or anything said. Every word of the query must appear. Returns matching calls with a snippet.",
             "inputSchema": { "type": "object", "required": ["query"], "properties": {
                 "query": { "type": "string", "description": "Words to look for, e.g. \"pricing Acme\"." },
-                "limit": { "type": "integer", "minimum": 1, "maximum": 100, "description": "Most results to return (default 20)." }
+                "limit": { "type": "integer", "minimum": 1, "maximum": 100, "description": "Most results to return (default 20)." },
+                "folder": { "type": "string", "description": "Only calls in this folder." }
             }},
             "annotations": { "readOnlyHint": true }
         },
@@ -56,6 +58,30 @@ fn tools() -> Value {
                 "id": { "type": "string", "description": "The call id, or \"latest\"." },
                 "speaker": { "type": "string", "description": "The speaker as the transcript shows them now, e.g. \"Speaker 1\"." },
                 "name": { "type": "string", "description": "The new name. Empty restores the default." }
+            }},
+            "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true }
+        },
+        {
+            "name": "list_folders",
+            "description": "The folders calls are filed in (e.g. Relvema, Business, Personal), with how many calls each holds.",
+            "inputSchema": { "type": "object", "properties": {} },
+            "annotations": { "readOnlyHint": true }
+        },
+        {
+            "name": "set_call_folder",
+            "description": "File a call in a folder; the folder is created if it does not exist. An empty folder takes the call out of any folder.",
+            "inputSchema": { "type": "object", "required": ["id", "folder"], "properties": {
+                "id": { "type": "string", "description": "The call id, or \"latest\"." },
+                "folder": { "type": "string", "description": "Folder name, e.g. \"Business\"; empty to unfile." }
+            }},
+            "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true }
+        },
+        {
+            "name": "pin_call",
+            "description": "Pin a call to the top of the list, or unpin it.",
+            "inputSchema": { "type": "object", "required": ["id"], "properties": {
+                "id": { "type": "string", "description": "The call id, or \"latest\"." },
+                "pinned": { "type": "boolean", "description": "true to pin (default), false to unpin." }
             }},
             "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true }
         },
@@ -124,7 +150,10 @@ fn resolve_any(id: &str) -> Result<String, String> {
 
 fn summary_line(call: &store::Call, me: &str) -> String {
     let speakers = format::speakers(call, &store::transcript(&call.id), me).into_iter().map(|(_, n)| n).collect::<Vec<_>>();
-    let mut line = format!("- {} | id: {} | {}", call.title, call.id, format::when(call));
+    let mut line = format!("- {}{} | id: {} | {}", if call.pinned { "📌 " } else { "" }, call.title, call.id, format::when(call));
+    if let Some(folder) = &call.folder {
+        line.push_str(&format!(" | folder: {folder}"));
+    }
     let length = format::duration(call.duration_secs);
     if !length.is_empty() {
         line.push_str(&format!(" | {length}"));
@@ -144,9 +173,43 @@ fn call_tool(name: &str, args: &Value) -> Result<String, String> {
     let limit = |default: usize| args.get("limit").and_then(Value::as_u64).map(|n| n as usize).unwrap_or(default);
     let text = |key: &str| args.get(key).and_then(Value::as_str).map(str::to_string).ok_or_else(|| format!("Missing \"{key}\"."));
 
+    let in_folder = |call: &store::Call| match args.get("folder").and_then(Value::as_str).map(str::trim).filter(|f| !f.is_empty()) {
+        Some(f) => call.folder.as_deref().is_some_and(|c| c.eq_ignore_ascii_case(f)),
+        None => true,
+    };
     match name {
-        "list_calls" => {
+        "list_folders" => {
             let calls = store::list().map_err(|e| e.to_string())?;
+            let folders = store::folders();
+            if folders.is_empty() {
+                return Ok("No folders yet. File a call with set_call_folder to create one.".into());
+            }
+            let unfiled = calls.iter().filter(|c| c.folder.is_none()).count();
+            let mut lines: Vec<String> = folders
+                .iter()
+                .map(|f| format!("- {f} ({} calls)", calls.iter().filter(|c| c.folder.as_deref() == Some(f.as_str())).count()))
+                .collect();
+            lines.push(format!("- (no folder) ({unfiled} calls)"));
+            Ok(lines.join("\n"))
+        }
+        "set_call_folder" => {
+            let id = resolve_any(&text("id")?)?;
+            let folder = text("folder")?;
+            let call = store::set_folder(&id, Some(&folder)).map_err(|e| format!("{e:#}"))?;
+            Ok(match call.folder {
+                Some(f) => format!("\"{}\" is in {f}.", call.title),
+                None => format!("\"{}\" is no longer in a folder.", call.title),
+            })
+        }
+        "pin_call" => {
+            let id = resolve_any(&text("id")?)?;
+            let pinned = args.get("pinned").and_then(Value::as_bool).unwrap_or(true);
+            let call = store::set_pinned(&id, pinned).map_err(|e| e.to_string())?;
+            Ok(format!("\"{}\" is {}.", call.title, if pinned { "pinned" } else { "unpinned" }))
+        }
+        "list_calls" => {
+            let mut calls: Vec<store::Call> = store::list().map_err(|e| e.to_string())?.into_iter().filter(|c| in_folder(c)).collect();
+            calls.sort_by_key(|c| !c.pinned);
             if calls.is_empty() {
                 return Ok("No calls recorded yet.".into());
             }
@@ -154,7 +217,7 @@ fn call_tool(name: &str, args: &Value) -> Result<String, String> {
         }
         "search_calls" => {
             let query = text("query")?;
-            let hits = store::search(&query, &me).map_err(|e| e.to_string())?;
+            let hits: Vec<store::Hit> = store::search(&query, &me).map_err(|e| e.to_string())?.into_iter().filter(|h| in_folder(&h.call)).collect();
             if hits.is_empty() {
                 return Ok(format!("No calls mention \"{query}\"."));
             }
@@ -321,7 +384,7 @@ mod tests {
         assert_eq!(init["result"]["serverInfo"]["name"], "fono");
         assert!(handle(&json!({"jsonrpc":"2.0","method":"notifications/initialized"})).is_none());
         let tools = handle(&json!({"jsonrpc":"2.0","id":2,"method":"tools/list"})).unwrap();
-        assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 8);
+        assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 11);
         let bad = handle(&json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_transcript","arguments":{"id":"../etc"}}})).unwrap();
         assert_eq!(bad["result"]["isError"], true);
     }

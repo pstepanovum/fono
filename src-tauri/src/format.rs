@@ -126,6 +126,8 @@ mod tests {
             error: None,
             warning: None,
             devices: None,
+            folder: None,
+            pinned: false,
             speakers: BTreeMap::from([("1:0".to_string(), "John".to_string())]),
         }
     }

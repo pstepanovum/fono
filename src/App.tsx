@@ -19,6 +19,9 @@ import {
   ArrowsMerge,
   ClockClockwise,
   UploadSimple,
+  PushPin,
+  Plus,
+  FolderSimplePlus,
   ClockCounterClockwise,
 } from "@phosphor-icons/react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -91,10 +94,13 @@ export default function App() {
 
   const say = useCallback<Say>((text, tone = "good") => setToast({ text, tone }), []);
 
+  const [folders, setFolders] = useState<string[]>([]);
+  const [folder, setFolder] = useState<string | null>(null);
   const refresh = useCallback(async () => {
-    const [o, list] = await Promise.all([api.overview(), api.list()]);
+    const [o, list, names] = await Promise.all([api.overview(), api.list(), api.folders().catch(() => [] as string[])]);
     setOverview(o);
     setCalls(list);
+    setFolders(names);
     setRevision((r) => r + 1);
   }, []);
 
@@ -212,6 +218,12 @@ export default function App() {
     }
   };
 
+  // The list: search results or all calls, narrowed to the chosen folder, pinned first.
+  const shown = (hits ?? (calls as Hit[]))
+    .filter((c) => !folder || c.folder === folder)
+    .slice()
+    .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)));
+
   if (!overview) return <div className="app" />;
 
   return (
@@ -267,21 +279,35 @@ export default function App() {
           )}
         </div>
 
-        <div className="section-label">{hits ? (hits.length === 1 ? "1 result" : `${hits.length} results`) : "Calls"}</div>
+        <FolderBar
+          folders={folders}
+          active={folder}
+          counts={calls.reduce<Record<string, number>>((acc, c) => (c.folder ? { ...acc, [c.folder]: (acc[c.folder] ?? 0) + 1 } : acc), {})}
+          onPick={setFolder}
+          onChanged={refresh}
+          say={say}
+        />
+
+        <div className="section-label">
+          {hits ? (shown.length === 1 ? "1 result" : `${shown.length} results`) : folder ?? "Calls"}
+        </div>
         <div className="calls">
-          {!hits && calls.length === 0 ? <div className="no-calls">Your recorded calls will appear here.</div> : null}
-          {hits && hits.length === 0 ? <div className="no-calls">Nothing matches “{query.trim()}”.</div> : null}
-          {(hits ?? (calls as Hit[])).map((call) => (
+          {!hits && shown.length === 0 ? (
+            <div className="no-calls">{folder ? `Nothing in ${folder} yet. File a call here from its page.` : "Your recorded calls will appear here."}</div>
+          ) : null}
+          {hits && shown.length === 0 ? <div className="no-calls">Nothing matches “{query.trim()}”.</div> : null}
+          {shown.map((call) => (
             <button
               key={call.id}
               className={`call-item ${view.kind === "call" && view.id === call.id ? "active" : ""}`}
               onClick={() => setView({ kind: "call", id: call.id })}
             >
               <div className="call-title">
+                {call.pinned ? <PushPin size={12} weight="fill" className="pin-mark" /> : null}
                 <Marked text={call.title} query={hits ? query : ""} />
               </div>
               <div className="call-meta">
-                <span>{[when(call.createdAt), duration(call.durationSecs)].filter(Boolean).join(" · ")}</span>
+                <span>{[when(call.createdAt), duration(call.durationSecs), folder ? null : call.folder].filter(Boolean).join(" · ")}</span>
                 <StatusChip status={call.status} />
               </div>
               {call.snippet ? (
@@ -554,6 +580,14 @@ function CallView(props: {
             <ArrowClockwise size={15} /> Transcribe{call.status === "ready" ? " again" : ""}
           </button>
           <span className="spacer" />
+          <CallFolderPicker call={call} say={say} />
+          <button
+            className={`btn ghost icon ${call.pinned ? "pinned" : ""}`}
+            title={call.pinned ? "Unpin" : "Pin to the top"}
+            onClick={() => api.pinCall(call.id, !call.pinned)}
+          >
+            <PushPin size={16} weight={call.pinned ? "fill" : "regular"} />
+          </button>
           <button className="btn ghost icon" title="Show in Finder" onClick={() => api.reveal(call.id)}>
             <FolderSimple size={16} />
           </button>
@@ -1217,6 +1251,200 @@ function AudioCheck() {
         </div>
       ) : null}
       {error ? <p className="form-error">{error}</p> : null}
+    </div>
+  );
+}
+
+/** The folders as chips: All, each folder, and + to add one. The chosen folder can be renamed or deleted. */
+function FolderBar(props: {
+  folders: string[];
+  active: string | null;
+  counts: Record<string, number>;
+  onPick: (f: string | null) => void;
+  onChanged: () => void;
+  say: Say;
+}) {
+  const { folders, active, counts, onPick, onChanged, say } = props;
+  const [adding, setAdding] = useState(false);
+  const [renaming, setRenaming] = useState(false);
+  const [name, setName] = useState("");
+
+  const add = async () => {
+    setAdding(false);
+    if (!name.trim()) return;
+    try {
+      const created = await api.addFolder(name);
+      setName("");
+      onChanged();
+      onPick(created);
+    } catch (e) {
+      say(String(e), "bad");
+    }
+  };
+  const rename = async () => {
+    setRenaming(false);
+    if (!active || !name.trim() || name.trim() === active) return;
+    try {
+      await api.renameFolder(active, name);
+      onChanged();
+      onPick(name.trim());
+    } catch (e) {
+      say(String(e), "bad");
+    }
+  };
+  const remove = async () => {
+    if (!active) return;
+    await api.deleteFolder(active);
+    say(`Deleted ${active}. Its calls are still in All.`);
+    onPick(null);
+    onChanged();
+  };
+
+  return (
+    <div className="folders">
+      <div className="folder-chips">
+        <button className={`folder-chip ${active === null ? "on" : ""}`} onClick={() => onPick(null)}>
+          All
+        </button>
+        {folders.map((f) =>
+          renaming && active === f ? (
+            <input
+              key={f}
+              className="folder-input"
+              autoFocus
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              onBlur={rename}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") rename();
+                if (e.key === "Escape") setRenaming(false);
+              }}
+            />
+          ) : (
+            <button
+              key={f}
+              className={`folder-chip ${active === f ? "on" : ""}`}
+              onClick={() => onPick(active === f ? null : f)}
+              onDoubleClick={() => {
+                setName(f);
+                setRenaming(true);
+                onPick(f);
+              }}
+              title="Double-click to rename"
+            >
+              {f}
+              {counts[f] ? <span className="folder-count">{counts[f]}</span> : null}
+            </button>
+          ),
+        )}
+        {adding ? (
+          <input
+            className="folder-input"
+            autoFocus
+            placeholder="Folder name"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            onBlur={add}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") add();
+              if (e.key === "Escape") setAdding(false);
+            }}
+          />
+        ) : (
+          <button
+            className="folder-chip add"
+            title="New folder"
+            onClick={() => {
+              setName("");
+              setAdding(true);
+            }}
+          >
+            <Plus size={12} weight="bold" />
+          </button>
+        )}
+      </div>
+      {active && !renaming ? (
+        <div className="folder-actions">
+          <button
+            className="link"
+            onClick={() => {
+              setName(active);
+              setRenaming(true);
+            }}
+          >
+            Rename
+          </button>
+          <span>·</span>
+          <button className="link danger-link" onClick={remove}>
+            Delete folder
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** Which folder a call is in, with a way to start a new one from here. */
+function CallFolderPicker({ call, say }: { call: Call; say: Say }) {
+  const [folders, setFolders] = useState<string[]>([]);
+  const [creating, setCreating] = useState(false);
+  const [name, setName] = useState("");
+  const load = useCallback(() => {
+    api.folders().then(setFolders).catch(() => {});
+  }, []);
+  useEffect(load, [load, call.folder]);
+
+  const file = async (folder: string | null) => {
+    try {
+      await api.setCallFolder(call.id, folder);
+      say(folder ? `Filed in ${folder}` : "Removed from its folder");
+    } catch (e) {
+      say(String(e), "bad");
+    }
+  };
+
+  if (creating)
+    return (
+      <input
+        className="folder-input wide"
+        autoFocus
+        placeholder="New folder"
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        onBlur={() => setCreating(false)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && name.trim()) {
+            setCreating(false);
+            file(name.trim());
+          }
+          if (e.key === "Escape") setCreating(false);
+        }}
+      />
+    );
+
+  return (
+    <div className="call-folder">
+      <FolderSimplePlus size={15} className="call-folder-icon" />
+      <select
+        value={call.folder ?? ""}
+        onMouseDown={load}
+        onChange={(e) => {
+          const v = e.target.value;
+          if (v === "__new") {
+            setName("");
+            setCreating(true);
+          } else file(v || null);
+        }}
+        title="Folder"
+      >
+        <option value="">No folder</option>
+        {folders.map((f) => (
+          <option key={f} value={f}>
+            {f}
+          </option>
+        ))}
+        <option value="__new">New folder…</option>
+      </select>
     </div>
   );
 }

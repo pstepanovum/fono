@@ -10,9 +10,10 @@ const sample: CallDetail = {
   createdAt: new Date(Date.now() - 3_600_000).toISOString(),
   durationSecs: 1932,
   status: "ready",
+  folder: "Business",
   devices: "MacBook Pro Microphone · MacBook Pro Speakers",
   speakers: { "1:0": "John Carter" },
-  folder: "~/Documents/Fono/sample",
+  path: "~/Library/Application Support/dev.pstepanov.fono/Calls/sample",
   utterances: [
     { start: 2.1, end: 6, channel: 0, speaker: 0, text: "Thanks for jumping on, John. I wanted to walk through the pilot pricing before Friday so nothing surprises your finance team." },
     { start: 6.5, end: 12, channel: 1, speaker: 0, text: "Yeah, sounds good. We looked at the numbers yesterday and the per-seat model works for us." },
@@ -25,8 +26,8 @@ const sample: CallDetail = {
 
 const calls: Call[] = [
   sample,
-  { id: "b", title: "Weekly sync with design", createdAt: new Date(Date.now() - 90_000_000).toISOString(), durationSecs: 1460, status: "ready", speakers: {} },
-  { id: "c", title: "Investor intro, Northwind", createdAt: new Date(Date.now() - 260_000_000).toISOString(), durationSecs: 2710, status: "ready", speakers: {} },
+  { id: "b", folder: "Relvema", title: "Weekly sync with design", createdAt: new Date(Date.now() - 90_000_000).toISOString(), durationSecs: 1460, status: "ready", speakers: {} },
+  { id: "c", folder: "Business", pinned: true, title: "Investor intro, Northwind", createdAt: new Date(Date.now() - 260_000_000).toISOString(), durationSecs: 2710, status: "ready", speakers: {} },
   { id: "d", title: "Call, Nov 8, 4:12 PM", createdAt: new Date(Date.now() - 350_000_000).toISOString(), durationSecs: 312, status: "failed", error: "Deepgram 402: Insufficient credits", speakers: {} },
 ];
 
@@ -68,6 +69,8 @@ export async function invoke(cmd: string, _args?: unknown): Promise<unknown> {
       };
       return live;
     }
+    case "list_folders":
+      return ["Relvema", "Business", "Personal"];
     case "list_microphones":
       return [
         { name: "MacBook Pro Microphone", isDefault: true },

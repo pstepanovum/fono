@@ -12,6 +12,8 @@ export type Call = {
   error?: string | null;
   warning?: string | null;
   devices?: string | null;
+  folder?: string | null;
+  pinned?: boolean;
   speakers: Record<string, string>;
 };
 
@@ -19,7 +21,7 @@ export type Utterance = { start: number; end: number; channel: number; speaker: 
 
 export type Hit = Call & { snippet?: string | null };
 
-export type CallDetail = Call & { utterances: Utterance[]; folder: string };
+export type CallDetail = Call & { utterances: Utterance[]; path: string };
 
 export type Settings = { name: string; language: string; microphone?: string | null; roomSpeakers?: boolean; launchAtLogin?: boolean };
 
@@ -68,6 +70,12 @@ export const api = {
   previewLevel: () => invoke<{ name: string; level: number } | null>("mic_preview_level"),
   previewStop: () => invoke<void>("mic_preview_stop"),
   mcpStatus: () => invoke<McpStatus>("mcp_status"),
+  folders: () => invoke<string[]>("list_folders"),
+  addFolder: (name: string) => invoke<string>("add_folder", { name }),
+  renameFolder: (old: string, next: string) => invoke<void>("rename_folder", { old, new: next }),
+  deleteFolder: (name: string) => invoke<void>("delete_folder", { name }),
+  setCallFolder: (id: string, folder: string | null) => invoke<Call>("set_call_folder", { id, folder }),
+  pinCall: (id: string, pinned: boolean) => invoke<Call>("pin_call", { id, pinned }),
   mergeSpeakers: (id: string, from: string, into: string) => invoke<Call>("merge_speakers", { id, from, into }),
   /** A blob URL the window can play: the mono listening copy, made on first use. Revoke it when done. */
   playbackUrl: async (id: string) => {

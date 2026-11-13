@@ -470,6 +470,46 @@ fn set_launch_at_login(app: AppHandle, enabled: bool) -> CmdResult<bool> {
 }
 
 #[tauri::command]
+fn list_folders() -> Vec<String> {
+    store::folders()
+}
+
+#[tauri::command]
+fn add_folder(app: AppHandle, name: String) -> CmdResult<String> {
+    let name = store::add_folder(&name).map_err(err)?;
+    changed(&app);
+    Ok(name)
+}
+
+#[tauri::command]
+fn rename_folder(app: AppHandle, old: String, new: String) -> CmdResult<()> {
+    store::rename_folder(&old, &new).map_err(err)?;
+    changed(&app);
+    Ok(())
+}
+
+#[tauri::command]
+fn delete_folder(app: AppHandle, name: String) -> CmdResult<()> {
+    store::delete_folder(&name).map_err(err)?;
+    changed(&app);
+    Ok(())
+}
+
+#[tauri::command]
+fn set_call_folder(app: AppHandle, id: String, folder: Option<String>) -> CmdResult<Call> {
+    let call = store::set_folder(&id, folder.as_deref()).map_err(err)?;
+    changed(&app);
+    Ok(call)
+}
+
+#[tauri::command]
+fn pin_call(app: AppHandle, id: String, pinned: bool) -> CmdResult<Call> {
+    let call = store::set_pinned(&id, pinned).map_err(err)?;
+    changed(&app);
+    Ok(call)
+}
+
+#[tauri::command]
 fn delete_call(app: AppHandle, state: tauri::State<AppState>, id: String) -> CmdResult<()> {
     if state.active.lock().unwrap().as_ref().is_some_and(|a| a.call_id == id) {
         return Err("Stop the recording before deleting it".into());
@@ -663,6 +703,12 @@ pub fn run() {
             rename_call,
             rename_speaker,
             merge_speakers,
+            list_folders,
+            add_folder,
+            rename_folder,
+            delete_folder,
+            set_call_folder,
+            pin_call,
             playback_audio,
             waveform,
             ui_log,
