@@ -102,7 +102,8 @@ fn start(app: &AppHandle) -> anyhow::Result<Call> {
         return store::load(&a.call_id);
     }
     let call = store::new_call()?;
-    let recording = match audio::Recording::start(&store::folder(&call.id)?) {
+    let microphone = store::load_settings(&config_dir(app)).microphone;
+    let recording = match audio::Recording::start(&store::folder(&call.id)?, microphone.as_deref()) {
         Ok(r) => r,
         Err(e) => {
             let _ = std::fs::remove_dir_all(store::folder(&call.id)?);
@@ -242,6 +243,8 @@ struct Live {
     system_silent: bool,
     /// The system capture is not running at all.
     system_down: bool,
+    /// The microphone delivers pure silence.
+    mic_silent: bool,
 }
 
 #[tauri::command]
@@ -254,6 +257,7 @@ fn recording_status(state: tauri::State<AppState>) -> Option<Live> {
         system: a.recording.levels.take(audio::Track::System),
         system_silent: a.recording.health.system_silent.load(std::sync::atomic::Ordering::Relaxed),
         system_down: a.recording.health.system_down.load(std::sync::atomic::Ordering::Relaxed),
+        mic_silent: a.recording.health.mic_silent.load(std::sync::atomic::Ordering::Relaxed),
     })
 }
 
@@ -263,7 +267,13 @@ async fn check_audio(state: tauri::State<'_, AppState>) -> CmdResult<audio::Chec
     if state.active.lock().unwrap().is_some() {
         return Err("Stop the recording first".into());
     }
-    tauri::async_runtime::spawn_blocking(audio::check).await.map_err(err)
+    let microphone = store::load_settings(&store::config_dir()).microphone;
+    tauri::async_runtime::spawn_blocking(move || audio::check(microphone.as_deref())).await.map_err(err)
+}
+
+#[tauri::command]
+async fn list_microphones() -> Vec<audio::Microphone> {
+    tauri::async_runtime::spawn_blocking(audio::microphones).await.unwrap_or_default()
 }
 
 #[tauri::command]
@@ -350,7 +360,7 @@ fn reveal(id: Option<String>) -> CmdResult<()> {
 
 /// `Fono --check`: the audio check from the command line, printed as JSON (also saved next to the settings).
 pub fn check_cli() {
-    let result = audio::check();
+    let result = audio::check(store::load_settings(&store::config_dir()).microphone.as_deref());
     let json = serde_json::to_string_pretty(&result).unwrap_or_default();
     let _ = std::fs::create_dir_all(store::config_dir());
     let _ = std::fs::write(store::config_dir().join("last-check.json"), &json);
@@ -363,7 +373,8 @@ pub fn record_test_cli() {
     let dir = std::env::temp_dir().join(format!("fono-record-test-{}", std::process::id()));
     let report = (|| -> anyhow::Result<serde_json::Value> {
         std::fs::create_dir_all(&dir)?;
-        let recording = audio::Recording::start(&dir)?;
+        let microphone = store::load_settings(&store::config_dir()).microphone;
+        let recording = audio::Recording::start(&dir, microphone.as_deref())?;
         for _ in 0..3 {
             std::thread::sleep(std::time::Duration::from_millis(1200));
             let _ = std::process::Command::new("afplay").args(["-v", "0.6", "/System/Library/Sounds/Glass.aiff"]).status();
@@ -390,6 +401,49 @@ pub fn record_test_cli() {
     let json = serde_json::to_string_pretty(&report).unwrap_or_default();
     let _ = std::fs::create_dir_all(store::config_dir());
     let _ = std::fs::write(store::config_dir().join("last-record-test.json"), &json);
+    println!("{json}");
+}
+
+/// `Fono --transcribe <id|latest>`: what the Transcribe button does, from the command line.
+pub fn transcribe_cli(target: &str) {
+    let report = (|| -> anyhow::Result<serde_json::Value> {
+        let id = if target == "latest" {
+            store::list()?.into_iter().next().map(|c| c.id).ok_or_else(|| anyhow::anyhow!("No calls"))?
+        } else {
+            target.to_string()
+        };
+        let key = store::api_key().ok_or_else(|| anyhow::anyhow!("No Deepgram key in the Keychain"))?;
+        let settings = store::load_settings(&store::config_dir());
+        store::update(&id, |c| {
+            c.status = Status::Transcribing;
+            c.error = None;
+        })?;
+        let bytes = std::fs::read(store::audio_path(&id)?)?;
+        let started = std::time::Instant::now();
+        let result = tauri::async_runtime::block_on(deepgram::transcribe(&key, bytes, &settings.language));
+        match result {
+            Ok(utterances) => {
+                store::save_transcript(&id, &utterances)?;
+                let call = store::update(&id, |c| c.status = Status::Ready)?;
+                Ok(serde_json::json!({
+                    "id": id,
+                    "seconds": started.elapsed().as_secs_f64(),
+                    "lines": utterances.len(),
+                    "transcript": format::transcript_text(&call, &utterances, &settings.name),
+                }))
+            }
+            Err(e) => {
+                store::update(&id, |c| {
+                    c.status = Status::Failed;
+                    c.error = Some(format!("{e:#}"));
+                })?;
+                Err(e)
+            }
+        }
+    })()
+    .unwrap_or_else(|e| serde_json::json!({ "error": format!("{e:#}") }));
+    let json = serde_json::to_string_pretty(&report).unwrap_or_default();
+    let _ = std::fs::write(store::config_dir().join("last-transcribe.json"), &json);
     println!("{json}");
 }
 
@@ -467,6 +521,7 @@ pub fn run() {
             retranscribe,
             reveal,
             check_audio,
+            list_microphones,
             open_privacy
         ])
         .build(tauri::generate_context!())

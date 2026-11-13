@@ -21,11 +21,13 @@ export type Hit = Call & { snippet?: string | null };
 
 export type CallDetail = Call & { utterances: Utterance[]; folder: string };
 
-export type Settings = { name: string; language: string };
+export type Settings = { name: string; language: string; microphone?: string | null };
+
+export type Microphone = { name: string; isDefault: boolean };
 
 export type Overview = { hasKey: boolean; settings: Settings; folder: string; recordingCall: string | null };
 
-export type Live = { callId: string; elapsedSecs: number; mic: number; system: number; systemSilent: boolean; systemDown: boolean };
+export type Live = { callId: string; elapsedSecs: number; mic: number; system: number; systemSilent: boolean; systemDown: boolean; micSilent: boolean };
 
 export type Check = { systemOk: boolean; micOk: boolean; systemPeak: number; micPeak: number; output: string; microphone: string; error?: string | null };
 
@@ -58,5 +60,6 @@ export const api = {
   retranscribe: (id: string) => invoke<void>("retranscribe", { id }),
   checkAudio: () => invoke<Check>("check_audio"),
   openPrivacy: () => invoke<void>("open_privacy"),
+  microphones: () => invoke<Microphone[]>("list_microphones"),
   reveal: (id?: string) => invoke<void>("reveal", { id: id ?? null }),
 };

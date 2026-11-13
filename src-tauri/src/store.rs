@@ -62,11 +62,14 @@ pub struct Settings {
     pub name: String,
     /// A Deepgram language code; "multi" detects and switches between languages.
     pub language: String,
+    /// The microphone to record, by name; None follows the Mac's default input.
+    #[serde(default)]
+    pub microphone: Option<String>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { name: account_first_name().unwrap_or_else(|| "Me".into()), language: "en".into() }
+        Self { name: account_first_name().unwrap_or_else(|| "Me".into()), language: "en".into(), microphone: None }
     }
 }
 

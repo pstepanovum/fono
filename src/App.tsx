@@ -17,7 +17,7 @@ import {
 } from "@phosphor-icons/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { api, on, type Check, type Hit, type Call, type CallDetail, type Live, type Overview, type Settings } from "./api";
+import { api, on, type Check, type Hit, type Microphone as Mic, type Call, type CallDetail, type Live, type Overview, type Settings } from "./api";
 import { blocks, clock, duration, speakerColor, speakerName, speakersOf, toText, when } from "./transcript";
 
 type View = { kind: "call"; id: string } | { kind: "settings" } | { kind: "home" };
@@ -173,11 +173,14 @@ export default function App() {
           {recording ? (
             <LiveCard live={live} onStop={stop} />
           ) : (
-            <button className="record-btn" onClick={start}>
-              <Microphone size={18} weight="bold" />
-              Record
-              <span className="hint">⌥⌘R</span>
-            </button>
+            <>
+              <button className="record-btn" onClick={start}>
+                <Microphone size={18} weight="bold" />
+                Record
+                <span className="hint">⌥⌘R</span>
+              </button>
+              <MicPicker settings={overview.settings} onSaved={refresh} compact />
+            </>
           )}
         </div>
 
@@ -302,7 +305,7 @@ function LiveCard({ live, onStop }: { live: Live | null; onStop: () => void }) {
         <span className="live-label">Recording</span>
       </div>
       <div className="meters">
-        <div className="meter">
+        <div className={`meter ${live?.micSilent ? "off" : ""}`}>
           <span>You</span>
           <div className="meter-track">
             <div className="meter-fill" style={{ width: width(mic) }} />
@@ -321,6 +324,12 @@ function LiveCard({ live, onStop }: { live: Live | null; onStop: () => void }) {
           ⌥⌘R
         </span>
       </button>
+      {live?.micSilent ? (
+        <div className="alarm">
+          <strong>Your microphone is silent</strong>
+          <span>Fono is getting no sound at all from it. It may be muted, the lid may be closed, or another microphone is the one you use. Stop, pick it under Record, and start again.</span>
+        </div>
+      ) : null}
       {live && (live.systemSilent || live.systemDown) ? (
         <div className="alarm">
           <strong>{live.systemDown ? "Not recording your Mac's sound" : "Not hearing the call"}</strong>
@@ -594,6 +603,46 @@ function Marked({ text, query }: { text: string; query: string }) {
   );
 }
 
+/** Chooses the microphone; the list is read again whenever it is opened, so a newly plugged-in one appears. */
+function MicPicker({ settings, onSaved, compact }: { settings: Settings; onSaved: () => void; compact?: boolean }) {
+  const [mics, setMics] = useState<Mic[]>([]);
+  const load = useCallback(() => {
+    api.microphones().then(setMics).catch(() => {});
+  }, []);
+  useEffect(load, [load]);
+
+  const chosen = settings.microphone ?? "";
+  const fallback = mics.find((m) => m.isDefault)?.name;
+  const missing = chosen && mics.length > 0 && !mics.some((m) => m.name === chosen);
+
+  const choose = async (value: string) => {
+    await api.saveSettings({ ...settings, microphone: value || null });
+    onSaved();
+  };
+
+  return (
+    <div className={compact ? "mic-pick compact" : "mic-pick"}>
+      {compact ? <Microphone size={14} className="mic-pick-icon" /> : null}
+      <select
+        className={compact ? "mic-select" : "select"}
+        value={chosen}
+        onMouseDown={load}
+        onFocus={load}
+        onChange={(e) => choose(e.target.value)}
+        title="Microphone"
+      >
+        <option value="">{fallback ? `Default: ${fallback}` : "Mac default"}</option>
+        {mics.map((m) => (
+          <option key={m.name} value={m.name}>
+            {m.name}
+          </option>
+        ))}
+        {missing ? <option value={chosen}>{chosen} (not connected)</option> : null}
+      </select>
+    </div>
+  );
+}
+
 function AudioCheck() {
   const [state, setState] = useState<"idle" | "running" | "done">("idle");
   const [result, setResult] = useState<Check | null>(null);
@@ -748,8 +797,10 @@ function Setup({ onSaved, say }: { onSaved: () => void; say: Say }) {
 function SettingsPage({ overview, onSaved, say }: { overview: Overview; onSaved: () => void; say: Say }) {
   const [settings, setSettings] = useState<Settings>(overview.settings);
 
-  const update = async (next: Settings) => {
-    setSettings(next);
+  // Merge with the latest saved settings, so changing one field never undoes another (the microphone is chosen elsewhere too).
+  const update = async (change: Partial<Settings>) => {
+    const next = { ...overview.settings, ...change };
+    setSettings({ ...settings, ...change });
     await api.saveSettings(next);
     onSaved();
   };
@@ -766,6 +817,12 @@ function SettingsPage({ overview, onSaved, say }: { overview: Overview; onSaved:
       </div>
 
       <div className="field">
+        <div className="field-label">Microphone</div>
+        <p className="field-help">The one you speak into. Default follows your Mac, including AirPods when they connect.</p>
+        <MicPicker settings={overview.settings} onSaved={onSaved} />
+      </div>
+
+      <div className="field">
         <div className="field-label">Audio check</div>
         <p className="field-help">Plays a short chime and confirms Fono hears your Mac's sound and your microphone. Run it before an important call.</p>
         <AudioCheck />
@@ -779,7 +836,7 @@ function SettingsPage({ overview, onSaved, say }: { overview: Overview; onSaved:
             className="input"
             value={settings.name}
             onChange={(e) => setSettings({ ...settings, name: e.target.value })}
-            onBlur={() => update({ ...settings, name: settings.name.trim() || "Me" })}
+            onBlur={() => update({ name: settings.name.trim() || "Me" })}
             spellCheck={false}
           />
         </div>
@@ -789,7 +846,7 @@ function SettingsPage({ overview, onSaved, say }: { overview: Overview; onSaved:
         <div className="field-label">Language</div>
         <p className="field-help">Auto handles calls that switch between languages, at slightly lower accuracy.</p>
         <div className="field-row">
-          <select className="select" value={settings.language} onChange={(e) => update({ ...settings, language: e.target.value })}>
+          <select className="select" value={settings.language} onChange={(e) => update({ language: e.target.value })}>
             {LANGUAGES.map(([code, label]) => (
               <option key={code} value={code}>
                 {label}

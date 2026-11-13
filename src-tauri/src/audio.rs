@@ -41,6 +41,7 @@ pub enum Track {
 pub struct Levels {
     mic: AtomicU32,
     system: AtomicU32,
+    mic_watch: AtomicU32,
     system_watch: AtomicU32,
 }
 
@@ -65,7 +66,10 @@ impl Levels {
     }
     pub fn bump(&self, track: Track, peak: f32) {
         match track {
-            Track::Mic => raise(&self.mic, peak),
+            Track::Mic => {
+                raise(&self.mic, peak);
+                raise(&self.mic_watch, peak);
+            }
             Track::System => {
                 raise(&self.system, peak);
                 raise(&self.system_watch, peak);
@@ -74,6 +78,9 @@ impl Levels {
     }
     fn take_watch(&self) -> f32 {
         f32::from_bits(self.system_watch.swap(0, Ordering::Relaxed))
+    }
+    fn take_mic_watch(&self) -> f32 {
+        f32::from_bits(self.mic_watch.swap(0, Ordering::Relaxed))
     }
 }
 
@@ -93,6 +100,8 @@ pub struct Health {
     pub system_silent: AtomicBool,
     /// The system capture could not be started (or restarted) at all.
     pub system_down: AtomicBool,
+    /// The microphone has delivered nothing but digital silence (muted, lid closed, or the wrong device).
+    pub mic_silent: AtomicBool,
     pub notes: Mutex<Vec<String>>,
     stop: AtomicBool,
 }
@@ -153,7 +162,7 @@ fn output_name() -> String {
 impl Recording {
     /// Starts both tracks. The microphone is required; the system sound is
     /// retried for the whole call if it cannot start, so a call is never lost.
-    pub fn start(dir: &Path) -> Result<Self> {
+    pub fn start(dir: &Path, microphone: Option<&str>) -> Result<Self> {
         let levels = Arc::new(Levels::default());
         let health = Arc::new(Health::default());
         let started = Instant::now();
@@ -164,8 +173,15 @@ impl Recording {
         let (sys_tx, sys_rx) = mpsc::channel::<Msg>();
 
         // The microphone opens here, so a missing or refused microphone fails Record at once.
-        let host = cpal::default_host();
-        let mic_device = host.default_input_device().ok_or_else(|| anyhow!("No microphone found"))?;
+        let pinned = microphone.and_then(find_microphone);
+        if microphone.is_some() && pinned.is_none() {
+            health.note(format!("{} was not connected, so the default microphone was used.", microphone.unwrap_or_default()));
+        }
+        let pinned_name = pinned.as_ref().map(device_name);
+        let mic_device = match pinned {
+            Some(device) => device,
+            None => cpal::default_host().default_input_device().ok_or_else(|| anyhow!("No microphone found"))?,
+        };
         let (mic_stream, mic_rate) = open_mic(&mic_device, mic_tx.clone(), levels.clone()).context("Could not open the microphone")?;
 
         let mic_writer = spawn_writer("mic", mic_rx, mic_rate, mic_path.clone())?;
@@ -176,7 +192,7 @@ impl Recording {
             let health = health.clone();
             std::thread::Builder::new()
                 .name("fono-monitor".into())
-                .spawn(move || monitor(started, mic_device, mic_stream, mic_tx, sys_tx, levels, health))?
+                .spawn(move || monitor(started, mic_device, pinned_name, mic_stream, mic_tx, sys_tx, levels, health))?
         };
 
         Ok(Self { started, levels, health, monitor, mic_writer, system_writer, mic_path, system_path })
@@ -207,9 +223,11 @@ impl Recording {
 }
 
 /// Keeps both captures running until Stop, rebuilding either one when its device changes.
+#[allow(clippy::too_many_arguments)]
 fn monitor(
     started: Instant,
     mic_device: cpal::Device,
+    pinned: Option<String>,
     mic_stream: cpal::Stream,
     mic_tx: Sender<Msg>,
     sys_tx: Sender<Msg>,
@@ -223,6 +241,8 @@ fn monitor(
 
     let mut tap: Option<SystemTap> = None;
     let mut silent_since: Option<Instant> = None;
+    let mut mic_silent_since: Option<Instant> = None;
+    let mut tick = 0u64;
     let mut first = true;
 
     let start_tap = |tap: &mut Option<SystemTap>, devices: &mut Devices| {
@@ -256,8 +276,17 @@ fn monitor(
             start_tap(&mut tap, &mut devices);
         }
 
-        // Microphone: follow the default input if it changes (AirPods connected mid-call).
-        if let Some(device) = host.default_input_device() {
+        // Microphone: a chosen one stays, unless it is unplugged; otherwise follow the default input
+        // (AirPods connected mid-call). Listing devices is slow, so the chosen one is checked every 2 s.
+        let wanted = match &pinned {
+            Some(name) if tick % 5 == 0 => match find_microphone(name) {
+                Some(device) => Some(device),
+                None => host.default_input_device(),
+            },
+            Some(_) => None,
+            None => host.default_input_device(),
+        };
+        if let Some(device) = wanted {
             let key = device_key(&device);
             if key != mic_key {
                 mic_stream = None;
@@ -294,7 +323,19 @@ fn monitor(
             }
         }
 
+        // The microphone alarm: pure digital zero for a few seconds means it is muted, closed, or the wrong device.
+        if levels.take_mic_watch() > 0.0 {
+            mic_silent_since = None;
+            health.mic_silent.store(false, Ordering::Relaxed);
+        } else {
+            let since = *mic_silent_since.get_or_insert_with(Instant::now);
+            if since.elapsed().as_secs_f64() >= 4.0 && !health.mic_silent.swap(true, Ordering::Relaxed) {
+                health.note("Your microphone recorded silence. Check the microphone chosen in Fono.");
+            }
+        }
+
         first = false;
+        tick += 1;
         std::thread::sleep(Duration::from_millis(400));
     }
 
@@ -396,7 +437,7 @@ pub struct Check {
 }
 
 /// Plays a short chime and checks that the system tap heard it and the microphone delivers sound.
-pub fn check() -> Check {
+pub fn check(microphone: Option<&str>) -> Check {
     let levels = Arc::new(Levels::default());
     let (tx, rx) = mpsc::channel::<Msg>();
     let mut error = None;
@@ -408,8 +449,7 @@ pub fn check() -> Check {
             None
         }
     };
-    let host = cpal::default_host();
-    let mic_device = host.default_input_device();
+    let mic_device = microphone.and_then(find_microphone).or_else(|| cpal::default_host().default_input_device());
     let mic = mic_device.as_ref().and_then(|d| open_mic(d, tx.clone(), levels.clone()).ok());
     drop(tx);
 
@@ -460,6 +500,37 @@ pub fn channel_peaks(flac: &Path) -> Result<(f32, f32)> {
     }
     let _ = std::fs::remove_file(wav);
     Ok((left as f32 / i16::MAX as f32, right as f32 / i16::MAX as f32))
+}
+
+/// A microphone the user can choose. Fono's own capture devices and macOS's hidden aggregates are left out.
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Microphone {
+    pub name: String,
+    pub is_default: bool,
+}
+
+fn is_choosable(name: &str) -> bool {
+    !name.starts_with("Fono") && !name.starts_with("CADefaultDeviceAggregate") && !name.contains("Aggregate")
+}
+
+pub fn microphones() -> Vec<Microphone> {
+    let host = cpal::default_host();
+    let default = host.default_input_device().map(|d| device_name(&d));
+    let mut out: Vec<Microphone> = Vec::new();
+    if let Ok(devices) = host.input_devices() {
+        for device in devices {
+            let name = device_name(&device);
+            if is_choosable(&name) && !out.iter().any(|m| m.name == name) {
+                out.push(Microphone { is_default: Some(&name) == default.as_ref(), name });
+            }
+        }
+    }
+    out
+}
+
+fn find_microphone(name: &str) -> Option<cpal::Device> {
+    cpal::default_host().input_devices().ok()?.find(|d| device_name(d) == name)
 }
 
 /// Streaming downsampler: a low-pass (two Butterworth biquads at 7 kHz) to keep

@@ -7,6 +7,11 @@ fn main() {
         fono_lib::mcp::run();
         return;
     }
+    let args: Vec<String> = std::env::args().collect();
+    if let Some(i) = args.iter().position(|a| a == "--transcribe") {
+        fono_lib::transcribe_cli(args.get(i + 1).map(String::as_str).unwrap_or("latest"));
+        return;
+    }
     if std::env::args().any(|arg| arg == "--record-test") {
         fono_lib::record_test_cli();
         return;

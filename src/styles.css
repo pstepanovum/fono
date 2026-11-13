@@ -1090,3 +1090,54 @@ a:hover {
 .link:hover {
   text-decoration: underline;
 }
+
+/* ---------- Microphone picker ---------- */
+
+.mic-pick {
+  position: relative;
+  display: flex;
+}
+
+.mic-pick.compact {
+  margin-top: 8px;
+}
+
+.mic-pick-icon {
+  position: absolute;
+  top: 50%;
+  left: 11px;
+  color: var(--faint);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.mic-select {
+  width: 100%;
+  height: 32px;
+  padding: 0 28px 0 32px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  outline: none;
+  appearance: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background-image: linear-gradient(45deg, transparent 50%, var(--faint) 50%), linear-gradient(135deg, var(--faint) 50%, transparent 50%);
+  background-position: calc(100% - 15px) 13px, calc(100% - 11px) 13px;
+  background-size: 4px 4px;
+  background-repeat: no-repeat;
+  transition: border-color 120ms, color 120ms;
+}
+
+.mic-select:hover {
+  border-color: var(--line-strong);
+  color: var(--text);
+}
+
+.mic-select:focus {
+  border-color: var(--accent);
+  color: var(--text);
+}

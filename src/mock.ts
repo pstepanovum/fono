@@ -62,9 +62,16 @@ export async function invoke(cmd: string, _args?: unknown): Promise<unknown> {
         system: Math.abs(Math.sin(t * 2.3 + 1)) * 0.25,
         systemSilent: scene === "silent",
         systemDown: false,
+        micSilent: false,
       };
       return live;
     }
+    case "list_microphones":
+      return [
+        { name: "MacBook Pro Microphone", isDefault: true },
+        { name: "Scarlett Solo USB", isDefault: false },
+        { name: "AirPods Pro", isDefault: false },
+      ];
     case "check_audio":
       await new Promise((r) => setTimeout(r, 1500));
       return { systemOk: true, micOk: true, systemPeak: 0.4, micPeak: 0.1, output: "External Headphones", microphone: "External Microphone" };
