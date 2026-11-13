@@ -25,5 +25,5 @@ npx vite                 # the UI alone in a browser, on sample data
 cd src-tauri && cargo test
 /Applications/Fono.app/Contents/MacOS/fono --check        # chime check, prints JSON
 open -W -a Fono --args --record-test                       # real 6 s recording through the full path
-npx tauri build --bundles app
+npm run install-app                # build, install to /Applications, remove the build copy
 ```
