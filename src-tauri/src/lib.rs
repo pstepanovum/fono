@@ -14,6 +14,7 @@ use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
 
+use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
 use store::{Call, CallDetail, Settings, Status};
@@ -173,10 +174,16 @@ fn transcribe_now(app: &AppHandle, call_id: &str) {
     });
     changed(app);
 
-    let language = store::load_settings(&config_dir(app)).language;
+    let settings = store::load_settings(&config_dir(app));
     let result = store::audio_path(call_id)
         .and_then(|path| Ok(std::fs::read(path)?))
-        .and_then(|bytes| tauri::async_runtime::block_on(deepgram::transcribe(&key, bytes, &language)));
+        .and_then(|bytes| tauri::async_runtime::block_on(deepgram::transcribe(&key, bytes, &settings.language)))
+        .map(|mut utterances| {
+            if !settings.room_speakers {
+                deepgram::mic_is_one_person(&mut utterances);
+            }
+            utterances
+        });
     match result.and_then(|utterances| store::save_transcript(call_id, &utterances)) {
         Ok(()) => {
             let _ = store::update(call_id, |c| c.status = Status::Ready);
@@ -249,6 +256,10 @@ struct Live {
     system_down: bool,
     /// The microphone delivers pure silence.
     mic_silent: bool,
+    /// The microphone being recorded.
+    mic_name: String,
+    /// Set when Fono switched microphones by itself.
+    mic_rescue: Option<String>,
 }
 
 #[tauri::command]
@@ -262,6 +273,8 @@ fn recording_status(state: tauri::State<AppState>) -> Option<Live> {
         system_silent: a.recording.health.system_silent.load(std::sync::atomic::Ordering::Relaxed),
         system_down: a.recording.health.system_down.load(std::sync::atomic::Ordering::Relaxed),
         mic_silent: a.recording.health.mic_silent.load(std::sync::atomic::Ordering::Relaxed),
+        mic_name: a.recording.health.mic_name.lock().unwrap().clone(),
+        mic_rescue: a.recording.health.mic_rescue.lock().unwrap().clone(),
     })
 }
 
@@ -308,6 +321,18 @@ fn mic_preview_level(state: tauri::State<AppState>) -> Option<PreviewLevel> {
 #[tauri::command]
 fn mic_preview_stop(state: tauri::State<AppState>) {
     state.preview.lock().unwrap().take();
+}
+
+/// Switches the microphone mid-call; also saved as the choice for the next call.
+#[tauri::command]
+fn switch_microphone(app: AppHandle, state: tauri::State<AppState>, microphone: Option<String>) -> CmdResult<()> {
+    let mut settings = store::load_settings(&config_dir(&app));
+    settings.microphone = microphone.clone();
+    store::save_settings(&config_dir(&app), &settings).map_err(err)?;
+    if let Some(active) = state.active.lock().unwrap().as_ref() {
+        *active.recording.health.mic_request.lock().unwrap() = Some(microphone);
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -374,6 +399,38 @@ fn rename_speaker(app: AppHandle, id: String, key: String, name: String) -> CmdR
     .map_err(err)?;
     changed(&app);
     Ok(call)
+}
+
+#[tauri::command]
+fn merge_speakers(app: AppHandle, id: String, from: String, into: String) -> CmdResult<Call> {
+    let call = store::merge_speakers(&id, &from, &into).map_err(err)?;
+    changed(&app);
+    Ok(call)
+}
+
+/// The listening copy's path, made on first use; the window plays it through the asset protocol.
+#[tauri::command]
+async fn playback_path(id: String) -> CmdResult<String> {
+    tauri::async_runtime::spawn_blocking(move || store::playback_file(&id))
+        .await
+        .map_err(err)?
+        .map(|p| p.to_string_lossy().into_owned())
+        .map_err(|e| format!("{e:#}"))
+}
+
+/// Turns starting at login on or off. Fono then opens quietly in the menu bar.
+#[tauri::command]
+fn set_launch_at_login(app: AppHandle, enabled: bool) -> CmdResult<bool> {
+    let launcher = app.autolaunch();
+    if enabled {
+        launcher.enable().map_err(err)?;
+    } else {
+        launcher.disable().map_err(err)?;
+    }
+    let mut settings = store::load_settings(&config_dir(&app));
+    settings.launch_at_login = launcher.is_enabled().unwrap_or(enabled);
+    store::save_settings(&config_dir(&app), &settings).map_err(err)?;
+    Ok(settings.launch_at_login)
 }
 
 #[tauri::command]
@@ -467,7 +524,12 @@ pub fn transcribe_cli(target: &str) {
         })?;
         let bytes = std::fs::read(store::audio_path(&id)?)?;
         let started = std::time::Instant::now();
-        let result = tauri::async_runtime::block_on(deepgram::transcribe(&key, bytes, &settings.language));
+        let result = tauri::async_runtime::block_on(deepgram::transcribe(&key, bytes, &settings.language)).map(|mut utterances| {
+            if !settings.room_speakers {
+                deepgram::mic_is_one_person(&mut utterances);
+            }
+            utterances
+        });
         match result {
             Ok(utterances) => {
                 store::save_transcript(&id, &utterances)?;
@@ -507,8 +569,14 @@ pub fn run() {
                 })
                 .build(),
         )
+        .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--hidden"])))
         .manage(AppState::default())
         .setup(move |app| {
+            // Opened at login: stay in the menu bar. Otherwise show the window (it starts hidden so
+            // a login launch never flashes it).
+            if !std::env::args().any(|a| a == "--hidden") {
+                show_window(app.handle());
+            }
             let _ = store::migrate_from_documents();
             let _ = store::recover_interrupted();
             let _ = app.global_shortcut().register(shortcut);
@@ -564,6 +632,9 @@ pub fn run() {
             get_call,
             rename_call,
             rename_speaker,
+            merge_speakers,
+            playback_path,
+            set_launch_at_login,
             delete_call,
             retranscribe,
             reveal,
@@ -573,6 +644,7 @@ pub fn run() {
             mic_preview_level,
             mic_preview_stop,
             mcp_status,
+            switch_microphone,
             mcp_connect,
             open_privacy
         ])

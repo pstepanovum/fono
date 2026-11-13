@@ -65,11 +65,18 @@ pub struct Settings {
     /// The microphone to record, by name; None follows the Mac's default input.
     #[serde(default)]
     pub microphone: Option<String>,
+    /// Other people sometimes speak into your microphone (a shared room). Off: everything on
+    /// your microphone is you, which stops one voice being split into "Pavel" and "Pavel (room 2)".
+    #[serde(default)]
+    pub room_speakers: bool,
+    /// Start Fono, in the menu bar, when you log in.
+    #[serde(default)]
+    pub launch_at_login: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { name: account_first_name().unwrap_or_else(|| "Me".into()), language: "en".into(), microphone: None }
+        Self { name: account_first_name().unwrap_or_else(|| "Me".into()), language: "en".into(), microphone: None, room_speakers: false, launch_at_login: false }
     }
 }
 
@@ -296,4 +303,122 @@ pub fn search(query: &str, me: &str) -> Result<Vec<Hit>> {
         hits.push(Hit { call, snippet });
     }
     Ok(hits)
+}
+
+/// Folds one speaker into another in a call ("Pavel (room 2)" is really "Pavel"). The transcript is
+/// rewritten, so it holds everywhere: the window, copy, search, and MCP. Transcribe again undoes it.
+pub fn merge_speakers(id: &str, from: &str, into: &str) -> Result<Call> {
+    if from == into {
+        return load(id);
+    }
+    let parse = |key: &str| -> Result<(u32, u32)> {
+        let mut parts = key.split(':').map(|p| p.parse::<u32>());
+        match (parts.next(), parts.next()) {
+            (Some(Ok(c)), Some(Ok(s))) => Ok((c, s)),
+            _ => Err(anyhow!("Bad speaker {key}")),
+        }
+    };
+    let (from_channel, from_speaker) = parse(from)?;
+    let (into_channel, into_speaker) = parse(into)?;
+    let mut utterances = transcript(id);
+    for u in utterances.iter_mut().filter(|u| u.channel == from_channel && u.speaker == from_speaker) {
+        u.channel = into_channel;
+        u.speaker = into_speaker;
+    }
+    save_transcript(id, &utterances)?;
+    update(id, |c| {
+        c.speakers.remove(from);
+    })
+}
+
+/// A mono AAC copy for listening, made on first play. The saved FLAC keeps you and them on separate
+/// channels, which in headphones puts each side in one ear; this mixes them to the middle.
+pub fn playback_file(id: &str) -> Result<PathBuf> {
+    let dir = folder(id)?;
+    let listen = dir.join("listen.m4a");
+    let source = dir.join("audio.flac");
+    if !source.exists() {
+        return Err(anyhow!("This call has no saved audio"));
+    }
+    let fresh = listen.metadata().and_then(|m| m.modified()).ok() >= source.metadata().and_then(|m| m.modified()).ok();
+    if listen.exists() && fresh {
+        return Ok(listen);
+    }
+    // Both channels averaged into one, written as WAV, then encoded by macOS (its converter
+    // will not downmix a stereo file itself).
+    let mono = dir.join("listen.partial.wav");
+    {
+        let mut reader = claxon::FlacReader::open(&source).map_err(|e| anyhow!("Could not read the audio: {e}"))?;
+        let channels = reader.streaminfo().channels.max(1) as i32;
+        let rate = reader.streaminfo().sample_rate;
+        let spec = hound::WavSpec { channels: 1, sample_rate: rate, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
+        let mut writer = hound::WavWriter::create(&mono, spec)?;
+        let (mut sum, mut n) = (0i32, 0i32);
+        for sample in reader.samples() {
+            sum += sample.map_err(|e| anyhow!("Could not read the audio: {e}"))?;
+            n += 1;
+            if n == channels {
+                writer.write_sample((sum / channels).clamp(i16::MIN as i32, i16::MAX as i32) as i16)?;
+                sum = 0;
+                n = 0;
+            }
+        }
+        writer.finalize()?;
+    }
+    let partial = dir.join("listen.partial.m4a");
+    let status = std::process::Command::new("afconvert").args(["-f", "m4af", "-d", "aac", "-b", "40000"]).arg(&mono).arg(&partial).status();
+    let _ = std::fs::remove_file(&mono);
+    if !status.map(|s| s.success()).unwrap_or(false) {
+        let _ = std::fs::remove_file(&partial);
+        return Err(anyhow!("Could not prepare the audio for playback"));
+    }
+    std::fs::rename(&partial, &listen)?;
+    Ok(listen)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Run on a real call with: FONO_CALL="<id>" cargo test real_call_playback -- --ignored
+    #[test]
+    #[ignore]
+    fn real_call_playback() {
+        let id = std::env::var("FONO_CALL").expect("FONO_CALL");
+        let path = playback_file(&id).unwrap();
+        let bytes = std::fs::metadata(&path).unwrap().len();
+        println!("listening copy: {} ({} KB)", path.display(), bytes / 1024);
+        assert!(bytes > 10_000);
+    }
+
+    /// One side of the call on each channel; the listening copy must carry both.
+    #[test]
+    fn playback_copy_keeps_both_sides() {
+        let id = format!("test-playback-{}", std::process::id());
+        let dir = root().unwrap().join(&id);
+        std::fs::create_dir_all(&dir).unwrap();
+        let spec = hound::WavSpec { channels: 1, sample_rate: 16_000, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
+        // Left: a tone in the first second only. Right: a tone in the second second only.
+        for (name, first) in [("l.wav", true), ("r.wav", false)] {
+            let mut w = hound::WavWriter::create(dir.join(name), spec).unwrap();
+            for i in 0..32_000 {
+                let on = (i < 16_000) == first;
+                let v = if on { ((i as f32 * 0.17).sin() * 9000.0) as i16 } else { 0 };
+                w.write_sample(v).unwrap();
+            }
+            w.finalize().unwrap();
+        }
+        crate::audio::write_stereo_flac(&dir.join("l.wav"), Some(&dir.join("r.wav")), &dir.join("audio.flac")).unwrap();
+        let listen = playback_file(&id).unwrap();
+        // Decode the AAC back with macOS and check there is sound in both halves.
+        let back = dir.join("back.wav");
+        assert!(std::process::Command::new("afconvert").args(["-f", "WAVE", "-d", "LEI16"]).arg(&listen).arg(&back).status().unwrap().success());
+        let mut reader = hound::WavReader::open(&back).unwrap();
+        let samples: Vec<i16> = reader.samples::<i16>().map(|s| s.unwrap()).collect();
+        let half = samples.len() / 2;
+        let peak = |part: &[i16]| part.iter().map(|v| v.unsigned_abs()).max().unwrap_or(0);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(peak(&samples[..half - 2000]) > 1000, "your side missing");
+        assert!(peak(&samples[half + 2000..]) > 1000, "their side missing");
+    }
 }

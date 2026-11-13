@@ -102,6 +102,12 @@ pub struct Health {
     pub system_down: AtomicBool,
     /// The microphone has delivered nothing but digital silence (muted, lid closed, or the wrong device).
     pub mic_silent: AtomicBool,
+    /// The microphone being recorded right now.
+    pub mic_name: Mutex<String>,
+    /// A switch asked for from the window mid-call: Some(name) pins a microphone, None follows the default.
+    pub mic_request: Mutex<Option<Option<String>>>,
+    /// Set when Fono moved to another microphone by itself because the chosen one was silent.
+    pub mic_rescue: Mutex<Option<String>>,
     pub notes: Mutex<Vec<String>>,
     stop: AtomicBool,
 }
@@ -237,6 +243,9 @@ fn monitor(
     let host = cpal::default_host();
     let mut devices = Devices { mic: vec![device_name(&mic_device)], system: Vec::new() };
     let mut mic_key = device_key(&mic_device);
+    *health.mic_name.lock().unwrap() = device_name(&mic_device);
+    let mut pinned = pinned;
+    let mut last_rescue: Option<Instant> = None;
     let mut mic_stream = Some(mic_stream);
 
     let mut tap: Option<SystemTap> = None;
@@ -278,8 +287,14 @@ fn monitor(
 
         // Microphone: a chosen one stays, unless it is unplugged; otherwise follow the default input
         // (AirPods connected mid-call). Listing devices is slow, so the chosen one is checked every 2 s.
+        let requested = health.mic_request.lock().unwrap().take();
+        let asked = requested.is_some();
+        if let Some(choice) = requested {
+            pinned = choice;
+            health.mic_rescue.lock().unwrap().take();
+        }
         let wanted = match &pinned {
-            Some(name) if tick % 5 == 0 => match find_microphone(name) {
+            Some(name) if asked || tick % 5 == 0 => match find_microphone(name) {
                 Some(device) => Some(device),
                 None => host.default_input_device(),
             },
@@ -296,8 +311,14 @@ fn monitor(
                         let _ = mic_tx.send(Msg::Rate(rate));
                         mic_stream = Some(stream);
                         mic_key = key;
-                        devices.mic.push(device_name(&device));
-                        health.note("The microphone changed during the call; recording followed it.");
+                        let name = device_name(&device);
+                        devices.mic.push(name.clone());
+                        *health.mic_name.lock().unwrap() = name;
+                        mic_silent_since = None;
+                        health.mic_silent.store(false, Ordering::Relaxed);
+                        if !asked {
+                            health.note("The microphone changed during the call; recording followed it.");
+                        }
                     }
                     Err(e) => health.note(format!("Switching microphones failed: {e:#}")),
                 }
@@ -329,8 +350,24 @@ fn monitor(
             health.mic_silent.store(false, Ordering::Relaxed);
         } else {
             let since = *mic_silent_since.get_or_insert_with(Instant::now);
-            if since.elapsed().as_secs_f64() >= 4.0 && !health.mic_silent.swap(true, Ordering::Relaxed) {
-                health.note("Your microphone recorded silence. Check the microphone chosen in Fono.");
+            if since.elapsed().as_secs_f64() >= 4.0 {
+                health.mic_silent.store(true, Ordering::Relaxed);
+                // Rescue: find another real microphone that is hearing something, and move to it.
+                let due = last_rescue.map_or(true, |t| t.elapsed() >= Duration::from_secs(15));
+                if due {
+                    last_rescue = Some(Instant::now());
+                    let current = health.mic_name.lock().unwrap().clone();
+                    if let Some(found) = find_live_microphone(&current) {
+                        let name = device_name(&found);
+                        health.note(format!("{current} was silent, so Fono switched to {name}."));
+                        *health.mic_rescue.lock().unwrap() = Some(format!("{current} was silent. Switched to {name}."));
+                        pinned = Some(name);
+                        // The switch happens at the top of the next pass.
+                        *health.mic_request.lock().unwrap() = Some(pinned.clone());
+                    } else {
+                        health.note("Your microphone recorded silence and no other microphone was hearing anything.");
+                    }
+                }
             }
         }
 
@@ -537,6 +574,33 @@ pub struct Microphone {
 
 fn is_choosable(name: &str) -> bool {
     !name.starts_with("Fono") && !name.starts_with("CADefaultDeviceAggregate") && !name.contains("Aggregate")
+}
+
+/// Software inputs (meeting apps' virtual devices, loopback drivers) and a phone's microphone are
+/// never picked automatically: they are not the mic you speak into.
+fn is_real_microphone(name: &str) -> bool {
+    let lower = name.to_lowercase();
+    is_choosable(name)
+        && !["zoom", "teams", "realphones", "landr", "iphone", "blackhole", "loopback", "virtual", "soundflower", "krisp", "multi-output", "obs"]
+            .iter()
+            .any(|word| lower.contains(word))
+}
+
+/// Listens briefly to every real microphone except `current` and returns the first that hears anything.
+fn find_live_microphone(current: &str) -> Option<cpal::Device> {
+    let devices: Vec<cpal::Device> = cpal::default_host().input_devices().ok()?.collect();
+    devices.into_iter().filter(|d| {
+        let name = device_name(d);
+        name != current && is_real_microphone(&name)
+    }).find(|device| {
+        let levels = Arc::new(Levels::default());
+        let (tx, rx) = mpsc::channel::<Msg>();
+        let Ok((stream, _)) = open_mic(device, tx, levels.clone()) else { return false };
+        std::thread::sleep(Duration::from_millis(700));
+        drop(stream);
+        while rx.try_recv().is_ok() {}
+        levels.take(Track::Mic) > 0.0
+    })
 }
 
 pub fn microphones() -> Vec<Microphone> {

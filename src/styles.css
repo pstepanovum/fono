@@ -1253,3 +1253,200 @@ a:hover {
   user-select: text;
   -webkit-user-select: text;
 }
+
+/* ---------- Player ---------- */
+
+.player {
+  position: sticky;
+  bottom: 16px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 36px;
+  padding: 10px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--raised);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
+}
+
+.player-play {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  border: none;
+  border-radius: var(--radius);
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.player-play:hover {
+  background: var(--accent-strong);
+}
+
+.player-time {
+  flex: none;
+  min-width: 42px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.player-track {
+  position: relative;
+  flex: 1;
+  height: 24px;
+  cursor: pointer;
+}
+
+.player-track::before {
+  content: "";
+  position: absolute;
+  inset: 10px 0;
+  border-radius: 2px;
+  background: var(--line);
+}
+
+.player-fill {
+  position: absolute;
+  top: 10px;
+  bottom: 10px;
+  left: 0;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.player-rate {
+  flex: none;
+  min-width: 44px;
+  height: 28px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: transparent;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.player-rate:hover {
+  color: var(--text);
+}
+
+.player-error {
+  font-size: 12px;
+  color: var(--rec);
+}
+
+.turn-time {
+  align-self: start;
+  padding: 3px 0 0;
+  border: none;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.turn-time:hover {
+  color: var(--accent);
+}
+
+.turn {
+  margin: 0 -12px;
+  padding: 6px 12px;
+  border-radius: var(--radius);
+  transition: background 160ms;
+}
+
+.turn.now {
+  background: var(--accent-soft);
+}
+
+/* ---------- Merge and live mic ---------- */
+
+.merge-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: -16px 0 28px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.merge-row > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.merge-row .swatch {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.live-mic {
+  margin: 0 0 12px;
+}
+
+.live-mic.bad .mic-select {
+  border-color: var(--rec);
+  color: var(--rec);
+}
+
+.rescue {
+  margin-bottom: 12px;
+  font-size: 12px;
+  color: var(--accent);
+}
+
+/* ---------- Toggle ---------- */
+
+.toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: none;
+  text-align: left;
+}
+
+.toggle-text {
+  display: grid;
+  gap: 4px;
+  font-size: 14px;
+}
+
+.toggle {
+  position: relative;
+  flex: none;
+  width: 38px;
+  height: 22px;
+  border-radius: 11px;
+  background: var(--line-strong);
+  transition: background 140ms;
+}
+
+.toggle.on {
+  background: var(--accent);
+}
+
+.toggle-knob {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+  transition: transform 140ms;
+}
+
+.toggle.on .toggle-knob {
+  transform: translateX(16px);
+}

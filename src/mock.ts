@@ -63,6 +63,8 @@ export async function invoke(cmd: string, _args?: unknown): Promise<unknown> {
         systemSilent: scene === "silent",
         systemDown: false,
         micSilent: false,
+        micName: "Scarlett Solo USB",
+        micRescue: null,
       };
       return live;
     }

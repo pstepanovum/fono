@@ -135,6 +135,13 @@ fn word_set(text: &str) -> std::collections::HashSet<String> {
         .collect()
 }
 
+/// Everything on your microphone channel is you, unless others share your room.
+pub fn mic_is_one_person(utterances: &mut [Utterance]) {
+    for u in utterances.iter_mut().filter(|u| u.channel == 0) {
+        u.speaker = 0;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -56,6 +56,16 @@ fn tools() -> Value {
             "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true }
         },
         {
+            "name": "merge_speakers",
+            "description": "Fold one speaker into another in a call, when the transcript split one person in two (e.g. \"Pavel (room 2)\" is really Pavel). Their lines take the other speaker's name.",
+            "inputSchema": { "type": "object", "required": ["id", "speaker", "into"], "properties": {
+                "id": { "type": "string", "description": "The call id, or \"latest\"." },
+                "speaker": { "type": "string", "description": "The speaker to fold in, as the transcript shows them now." },
+                "into": { "type": "string", "description": "The speaker they really are, as the transcript shows them now." }
+            }},
+            "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true }
+        },
+        {
             "name": "rename_call",
             "description": "Change a call's title, e.g. to the company or topic it was about.",
             "inputSchema": { "type": "object", "required": ["id", "title"], "properties": {
@@ -165,6 +175,23 @@ fn call_tool(name: &str, args: &Value) -> Result<String, String> {
             .map_err(|e| e.to_string())?;
             Ok(if name.is_empty() { format!("{wanted} is back to the default name.") } else { format!("{wanted} is now {name}.") })
         }
+        "merge_speakers" => {
+            let id = resolve(&text("id")?)?;
+            let call = store::load(&id).map_err(|e| e.to_string())?;
+            let speakers = format::speakers(&call, &store::transcript(&id), &me);
+            let key_of = |wanted: &str| {
+                speakers
+                    .iter()
+                    .find(|(key, name)| name.eq_ignore_ascii_case(wanted.trim()) || key == wanted.trim())
+                    .map(|(key, _)| key.clone())
+                    .ok_or_else(|| format!("No speaker \"{wanted}\" in this call. Speakers: {}", speakers.iter().map(|(_, n)| n.as_str()).collect::<Vec<_>>().join(", ")))
+            };
+            let from_name = text("speaker")?;
+            let into_name = text("into")?;
+            let (from, into) = (key_of(&from_name)?, key_of(&into_name)?);
+            store::merge_speakers(&id, &from, &into).map_err(|e| e.to_string())?;
+            Ok(format!("{from_name} is now part of {into_name}."))
+        }
         "rename_call" => {
             let id = resolve(&text("id")?)?;
             let title = text("title")?.trim().to_string();
@@ -243,7 +270,7 @@ mod tests {
         assert_eq!(init["result"]["serverInfo"]["name"], "fono");
         assert!(handle(&json!({"jsonrpc":"2.0","method":"notifications/initialized"})).is_none());
         let tools = handle(&json!({"jsonrpc":"2.0","id":2,"method":"tools/list"})).unwrap();
-        assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 5);
+        assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 6);
         let bad = handle(&json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_transcript","arguments":{"id":"../etc"}}})).unwrap();
         assert_eq!(bad["result"]["isError"], true);
     }

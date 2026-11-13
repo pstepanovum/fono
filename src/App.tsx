@@ -14,6 +14,9 @@ import {
   Warning,
   MagnifyingGlass,
   X,
+  Play,
+  Pause,
+  ArrowsMerge,
 } from "@phosphor-icons/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -171,7 +174,7 @@ export default function App() {
 
         <div className="record">
           {recording ? (
-            <LiveCard live={live} onStop={stop} />
+            <LiveCard live={live} onStop={stop} settings={overview.settings} onSaved={refresh} />
           ) : (
             <>
               <button className="record-btn" onClick={start}>
@@ -289,7 +292,7 @@ export default function App() {
   );
 }
 
-function LiveCard({ live, onStop }: { live: Live | null; onStop: () => void }) {
+function LiveCard({ live, onStop, settings, onSaved }: { live: Live | null; onStop: () => void; settings: Settings; onSaved: () => void }) {
   // Peaks are read and reset every tick; a short decay keeps the meters calm.
   const smooth = useRef({ mic: 0, system: 0 });
   const mic = Math.max(live?.mic ?? 0, smooth.current.mic * 0.82);
@@ -318,16 +321,18 @@ function LiveCard({ live, onStop }: { live: Live | null; onStop: () => void }) {
           </div>
         </div>
       </div>
+      <LiveMicPicker live={live} settings={settings} onSaved={onSaved} />
       <button className="stop-btn" onClick={onStop}>
         <Stop size={14} weight="fill" /> Stop
         <span className="mono" style={{ opacity: 0.7, fontSize: 11, letterSpacing: 0 }}>
           ⌥⌘R
         </span>
       </button>
+      {live?.micRescue && !live.micSilent ? <div className="rescue">{live.micRescue}</div> : null}
       {live?.micSilent ? (
         <div className="alarm">
           <strong>Your microphone is silent</strong>
-          <span>Fono is getting no sound at all from it. It may be muted, the lid may be closed, or another microphone is the one you use. Stop, pick it under Record, and start again.</span>
+          <span>Fono is getting no sound at all from it and is looking for a microphone that hears you. You can also pick one above; the recording carries on.</span>
         </div>
       ) : null}
       {live && (live.systemSilent || live.systemDown) ? (
@@ -375,6 +380,21 @@ function CallView(props: {
   const [title, setTitle] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
+  const audio = useRef<HTMLAudioElement | null>(null);
+  const [playTime, setPlayTime] = useState(0);
+  const [playing, setPlaying] = useState<boolean | null>(null);
+  const seekRequest = useRef<number | null>(null);
+  const seek = (t: number) => {
+    const el = audio.current;
+    if (el && el.src) {
+      el.currentTime = t;
+      el.play();
+    } else {
+      // Not loaded yet: the player picks this up once the listening copy is ready.
+      seekRequest.current = t;
+      window.dispatchEvent(new CustomEvent("fono-play", { detail: t }));
+    }
+  };
 
   useEffect(() => {
     let alive = true;
@@ -395,6 +415,7 @@ function CallView(props: {
 
   const speakers = speakersOf(call.utterances);
   const turns = blocks(call.utterances);
+  const activeTurn = turns.findLastIndex((t) => t.start <= playTime + 0.25);
   const busy = call.status === "saving" || call.status === "transcribing";
 
   const copy = async () => {
@@ -566,10 +587,41 @@ function CallView(props: {
               )}
             </div>
           ) : null}
+          {editing && speakers.length > 1 ? (
+            <div className="merge-row">
+              <span>
+                <ArrowsMerge size={14} /> Same person as
+              </span>
+              {speakers
+                .filter((k) => k !== editing)
+                .map((k) => (
+                  <button
+                    key={k}
+                    className="btn"
+                    // mousedown, so the rename field keeps focus until the merge is done
+                    onMouseDown={async (e) => {
+                      e.preventDefault();
+                      const from = editing;
+                      setEditing(null);
+                      await api.mergeSpeakers(call.id, from, k);
+                      say(`Merged into ${speakerName(call, k, me)}`);
+                    }}
+                  >
+                    <span className="swatch" style={{ background: speakerColor(k) }} />
+                    {speakerName(call, k, me)}
+                  </button>
+                ))}
+            </div>
+          ) : null}
           <div className="transcript">
             {turns.map((turn, i) => (
-              <div className="turn" key={i}>
-                <div className="turn-time">{clock(turn.start)}</div>
+              <div
+                className={`turn ${playing !== null && activeTurn === i ? "now" : ""}`}
+                key={i}
+              >
+                <button className="turn-time" title="Play from here" onClick={() => seek(turn.start)}>
+                  {clock(turn.start)}
+                </button>
                 <div>
                   <div className="turn-name" style={{ color: speakerColor(turn.key) }}>
                     {speakerName(call, turn.key, me)}
@@ -583,6 +635,9 @@ function CallView(props: {
           </div>
         </>
       )}
+      {call.status !== "recording" && call.durationSecs > 0 && call.status !== "saving" ? (
+        <Player callId={call.id} duration={call.durationSecs} audio={audio} onTime={setPlayTime} onPlaying={setPlaying} />
+      ) : null}
     </>
   );
 }
@@ -793,6 +848,176 @@ function McpSection({ say }: { say: Say }) {
   );
 }
 
+/** Plays the call: the mono listening copy is made on the first press. */
+function Player(props: {
+  callId: string;
+  duration: number;
+  audio: React.MutableRefObject<HTMLAudioElement | null>;
+  onTime: (t: number) => void;
+  onPlaying: (p: boolean | null) => void;
+}) {
+  const { callId, duration, audio, onTime, onPlaying } = props;
+  const [state, setState] = useState<"idle" | "loading" | "playing" | "paused">("idle");
+  const [time, setTime] = useState(0);
+  const [length, setLength] = useState(duration);
+  const [rate, setRate] = useState(1);
+  const [error, setError] = useState("");
+
+  // A new call gets a fresh player.
+  useEffect(() => {
+    const el = new Audio();
+    el.preload = "auto";
+    audio.current = el;
+    const tick = () => {
+      setTime(el.currentTime);
+      onTime(el.currentTime);
+    };
+    el.addEventListener("timeupdate", tick);
+    el.addEventListener("seeked", tick);
+    el.addEventListener("loadedmetadata", () => isFinite(el.duration) && setLength(el.duration));
+    el.addEventListener("play", () => {
+      setState("playing");
+      onPlaying(true);
+    });
+    el.addEventListener("pause", () => {
+      setState("paused");
+      onPlaying(false);
+    });
+    el.addEventListener("ended", () => setState("paused"));
+    return () => {
+      el.pause();
+      el.src = "";
+      audio.current = null;
+      onPlaying(null);
+      onTime(0);
+    };
+  }, [callId, audio, onTime, onPlaying]);
+
+  const load = useCallback(async () => {
+    const el = audio.current;
+    if (!el) return null;
+    if (el.src) return el;
+    setState("loading");
+    setError("");
+    try {
+      const url = await api.playbackUrl(callId);
+      if (!url) throw new Error("Playback works in the app");
+      el.src = url;
+      el.playbackRate = rate;
+      return el;
+    } catch (e) {
+      setError(String(e));
+      setState("idle");
+      return null;
+    }
+  }, [audio, callId, rate]);
+
+  const toggle = useCallback(async () => {
+    const el = await load();
+    if (!el) return;
+    if (el.paused) el.play();
+    else el.pause();
+  }, [load]);
+
+  // A click on a line's time asks to play from there.
+  useEffect(() => {
+    const onPlay = async (e: Event) => {
+      const el = await load();
+      if (!el) return;
+      el.currentTime = (e as CustomEvent<number>).detail;
+      el.play();
+    };
+    window.addEventListener("fono-play", onPlay);
+    return () => window.removeEventListener("fono-play", onPlay);
+  }, [load]);
+
+  // Space plays and pauses, unless typing.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const typing = (e.target as HTMLElement)?.closest("input, textarea, select");
+      if (e.code === "Space" && !typing) {
+        e.preventDefault();
+        toggle();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [toggle]);
+
+  const setSpeed = () => {
+    const next = rate === 1 ? 1.25 : rate === 1.25 ? 1.5 : rate === 1.5 ? 2 : 1;
+    setRate(next);
+    if (audio.current) audio.current.playbackRate = next;
+  };
+
+  const scrub = async (e: React.MouseEvent<HTMLDivElement>) => {
+    const box = e.currentTarget.getBoundingClientRect();
+    const t = Math.max(0, Math.min(1, (e.clientX - box.left) / box.width)) * length;
+    const el = await load();
+    if (!el) return;
+    el.currentTime = t;
+    if (el.paused) el.play();
+  };
+
+  return (
+    <div className="player">
+      <button className="player-play" onClick={toggle} title={state === "playing" ? "Pause (Space)" : "Play (Space)"}>
+        {state === "loading" ? (
+          <CircleNotch size={16} className="spin" />
+        ) : state === "playing" ? (
+          <Pause size={16} weight="fill" />
+        ) : (
+          <Play size={16} weight="fill" />
+        )}
+      </button>
+      <span className="player-time mono">{clock(time)}</span>
+      <div className="player-track" onClick={scrub}>
+        <div className="player-fill" style={{ width: `${length ? (time / length) * 100 : 0}%` }} />
+      </div>
+      <span className="player-time mono">{clock(length)}</span>
+      <button className="player-rate mono" onClick={setSpeed} title="Speed">
+        {rate}×
+      </button>
+      {error ? <span className="player-error">{error}</span> : null}
+    </div>
+  );
+}
+
+/** The microphone while recording: shows which one is live and switches it on the spot. */
+function LiveMicPicker({ live, settings, onSaved }: { live: Live | null; settings: Settings; onSaved: () => void }) {
+  const [mics, setMics] = useState<Mic[]>([]);
+  const load = useCallback(() => {
+    api.microphones().then(setMics).catch(() => {});
+  }, []);
+  useEffect(load, [load]);
+  const current = live?.micName ?? "";
+  const value = settings.microphone ?? "";
+
+  return (
+    <div className={`mic-pick compact live-mic ${live?.micSilent ? "bad" : ""}`}>
+      <Microphone size={14} className="mic-pick-icon" />
+      <select
+        className="mic-select"
+        value={value}
+        onMouseDown={load}
+        onFocus={load}
+        onChange={async (e) => {
+          await api.switchMicrophone(e.target.value || null);
+          onSaved();
+        }}
+        title="Switch microphone now"
+      >
+        <option value="">{value === "" && current ? `Default: ${current}` : "Mac default"}</option>
+        {mics.map((m) => (
+          <option key={m.name} value={m.name}>
+            {m.name}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
 function AudioCheck() {
   const [state, setState] = useState<"idle" | "running" | "done">("idle");
   const [result, setResult] = useState<Check | null>(null);
@@ -840,6 +1065,20 @@ function AudioCheck() {
       ) : null}
       {error ? <p className="form-error">{error}</p> : null}
     </div>
+  );
+}
+
+function Toggle({ on, onChange, label, help }: { on: boolean; onChange: (v: boolean) => void; label: string; help?: string }) {
+  return (
+    <button className="toggle-row" role="switch" aria-checked={on} onClick={() => onChange(!on)}>
+      <span className="toggle-text">
+        <span>{label}</span>
+        {help ? <span className="field-help">{help}</span> : null}
+      </span>
+      <span className={`toggle ${on ? "on" : ""}`}>
+        <span className="toggle-knob" />
+      </span>
+    </button>
   );
 }
 
@@ -1004,6 +1243,34 @@ function SettingsPage({ overview, onSaved, say }: { overview: Overview; onSaved:
             ))}
           </select>
         </div>
+      </div>
+
+      <div className="field">
+        <div className="field-label">Speakers</div>
+        <Toggle
+          on={Boolean(settings.roomSpeakers)}
+          onChange={(v) => update({ roomSpeakers: v })}
+          label="Others speak into my microphone too"
+          help="Off: everything on your microphone is you, so you never show up twice. Turn on when people share your room."
+        />
+      </div>
+
+      <div className="field">
+        <div className="field-label">Start up</div>
+        <Toggle
+          on={Boolean(settings.launchAtLogin)}
+          onChange={async (v) => {
+            try {
+              const on = await api.setLaunchAtLogin(v);
+              setSettings({ ...settings, launchAtLogin: on });
+              onSaved();
+            } catch (e) {
+              say(String(e), "bad");
+            }
+          }}
+          label="Open Fono when you log in"
+          help="It waits in the menu bar, ready for ⌥⌘R, without opening a window."
+        />
       </div>
 
       <div className="field">
