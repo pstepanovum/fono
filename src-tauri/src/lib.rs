@@ -515,14 +515,17 @@ pub fn record_test_cli() {
         std::fs::create_dir_all(&dir)?;
         let microphone = store::load_settings(&store::config_dir()).microphone;
         let recording = audio::Recording::start(&dir, microphone.as_deref())?;
+        let mut chimes = Vec::new();
         for _ in 0..3 {
             std::thread::sleep(std::time::Duration::from_millis(1200));
+            chimes.push((recording.started.elapsed().as_secs_f64() * 10.0).round() / 10.0);
             let _ = std::process::Command::new("afplay").args(["-v", "0.6", "/System/Library/Sounds/Glass.aiff"]).status();
         }
         std::thread::sleep(std::time::Duration::from_millis(800));
         let out = dir.join("audio.flac");
         let finished = recording.finish(&out)?;
         let (mic, system) = audio::channel_peaks(&out)?;
+        let heard = audio::onsets(&out)?;
         Ok(serde_json::json!({
             "seconds": finished.duration_secs,
             "micSecs": finished.mic_secs,
@@ -533,6 +536,8 @@ pub fn record_test_cli() {
             "micDevice": finished.mic_device,
             "systemDevice": finished.system_device,
             "notes": finished.notes,
+            "chimesPlayedAt": chimes,
+            "systemSoundStartsAt": heard,
             "flacBytes": std::fs::metadata(&out)?.len(),
         }))
     })()
@@ -545,6 +550,17 @@ pub fn record_test_cli() {
 }
 
 /// `Fono --transcribe <id|latest>`: what the Transcribe button does, from the command line.
+/// `Fono --repair-squeezed <id> [factor]`: un-squeezes a call's "them" channel (see audio::repair_squeezed).
+pub fn repair_cli(id: &str, factor: f64) {
+    let result = store::folder(id).and_then(|dir| audio::repair_squeezed(&dir, factor));
+    let json = match result {
+        Ok((secs, segments)) => serde_json::json!({ "id": id, "seconds": secs, "segments": segments }),
+        Err(e) => serde_json::json!({ "error": format!("{e:#}") }),
+    };
+    let _ = std::fs::write(store::config_dir().join("last-repair.json"), json.to_string());
+    println!("{json}");
+}
+
 pub fn transcribe_cli(target: &str) {
     let report = (|| -> anyhow::Result<serde_json::Value> {
         let id = if target == "latest" {

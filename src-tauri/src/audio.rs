@@ -43,6 +43,8 @@ pub struct Levels {
     system: AtomicU32,
     mic_watch: AtomicU32,
     system_watch: AtomicU32,
+    /// Frames the system tap has delivered, to check the real rate against the assumed one.
+    system_frames: std::sync::atomic::AtomicU64,
 }
 
 fn raise(slot: &AtomicU32, peak: f32) {
@@ -78,6 +80,12 @@ impl Levels {
     }
     fn take_watch(&self) -> f32 {
         f32::from_bits(self.system_watch.swap(0, Ordering::Relaxed))
+    }
+    pub fn count_system(&self, frames: usize) {
+        self.system_frames.fetch_add(frames as u64, Ordering::Relaxed);
+    }
+    fn system_frames(&self) -> u64 {
+        self.system_frames.load(Ordering::Relaxed)
     }
     fn take_mic_watch(&self) -> f32 {
         f32::from_bits(self.mic_watch.swap(0, Ordering::Relaxed))
@@ -250,6 +258,8 @@ fn monitor(
 
     let mut tap: Option<SystemTap> = None;
     let mut silent_since: Option<Instant> = None;
+    let mut rate_probe: Option<(Instant, u64, u32)> = None;
+    let mut corrected_rate: Option<u32> = None;
     let mut mic_silent_since: Option<Instant> = None;
     let mut tick = 0u64;
     let mut first = true;
@@ -325,6 +335,34 @@ fn monitor(
             }
         }
 
+        // Rate check: count what the tap really delivers over ~3 s and correct the writer if the
+        // device's reported rate is wrong (it must never squeeze or stretch the other side again).
+        if let Some(t) = tap.as_ref() {
+            let frames = levels.system_frames();
+            match rate_probe {
+                Some((since, start_frames, assumed)) if assumed == t.sample_rate || assumed == corrected_rate.unwrap_or(0) => {
+                    let secs = since.elapsed().as_secs_f64();
+                    if secs >= 3.0 {
+                        let measured = (frames.saturating_sub(start_frames)) as f64 / secs;
+                        let current = corrected_rate.unwrap_or(t.sample_rate) as f64;
+                        if measured > 4_000.0 && (measured - current).abs() / current > 0.08 {
+                            let fixed = nearest_rate(measured);
+                            let _ = sys_tx.send(Msg::Rate(fixed));
+                            corrected_rate = Some(fixed);
+                            health.note(format!("Corrected the call audio rate to {fixed} Hz."));
+                        }
+                        rate_probe = Some((Instant::now(), frames, corrected_rate.unwrap_or(t.sample_rate)));
+                    }
+                }
+                _ => {
+                    corrected_rate = None;
+                    rate_probe = Some((Instant::now(), frames, t.sample_rate));
+                }
+            }
+        } else {
+            rate_probe = None;
+        }
+
         // The alarm: other apps are playing, yet not one sample above zero has arrived.
         let heard = levels.take_watch() > 0.0;
         if heard || !systap::others_playing() {
@@ -383,6 +421,14 @@ fn monitor(
     let _ = mic_tx.send(Msg::PadTo(end));
     let _ = sys_tx.send(Msg::PadTo(end));
     devices
+}
+
+/// The standard rate closest to a measured one.
+fn nearest_rate(measured: f64) -> u32 {
+    [8_000u32, 11_025, 16_000, 22_050, 24_000, 32_000, 44_100, 48_000, 88_200, 96_000]
+        .into_iter()
+        .min_by(|a, b| ((*a as f64) - measured).abs().total_cmp(&((*b as f64) - measured).abs()))
+        .unwrap_or(48_000)
 }
 
 fn spawn_writer(name: &str, rx: Receiver<Msg>, rate: u32, path: PathBuf) -> Result<JoinHandle<Result<u64>>> {
@@ -620,6 +666,102 @@ pub fn microphones() -> Vec<Microphone> {
 
 fn find_microphone(name: &str) -> Option<cpal::Device> {
     cpal::default_host().input_devices().ok()?.find(|d| device_name(d) == name)
+}
+
+/// Seconds where sound starts on the system channel (after at least 0.4 s of quiet), for timing checks.
+pub fn onsets(flac: &Path) -> Result<Vec<f64>> {
+    let mut reader = claxon::FlacReader::open(flac).map_err(|e| anyhow!("{e}"))?;
+    let mut out = Vec::new();
+    let (mut quiet, mut frame) = (u64::MAX / 2, 0u64);
+    for (i, s) in reader.samples().enumerate() {
+        if i % 2 == 0 {
+            continue;
+        }
+        let loud = s.map_err(|e| anyhow!("{e}"))?.unsigned_abs() > 1500;
+        if loud {
+            if quiet >= (TARGET_RATE as u64 * 4 / 10) {
+                out.push((frame as f64 / TARGET_RATE as f64 * 10.0).round() / 10.0);
+            }
+            quiet = 0;
+        } else {
+            quiet += 1;
+        }
+        frame += 1;
+    }
+    Ok(out)
+}
+
+/// Repairs a call whose "them" channel was squeezed by `factor` (AirPods in a call ran at 24 kHz
+/// while Fono assumed 48 kHz). Runs of digital silence longer than a minute are the padding a
+/// capture restart wrote to catch up with the clock, so each stretch of real audio after one is
+/// re-anchored at its own start. The original file is kept as audio.original.flac.
+pub fn repair_squeezed(dir: &Path, factor: f64) -> Result<(f64, usize)> {
+    let flac = dir.join("audio.flac");
+    let backup = dir.join("audio.original.flac");
+    if !backup.exists() {
+        std::fs::copy(&flac, &backup)?;
+    }
+    let mut reader = claxon::FlacReader::open(&backup).map_err(|e| anyhow!("{e}"))?;
+    let (mut mic, mut them) = (Vec::new(), Vec::new());
+    for (i, s) in reader.samples().enumerate() {
+        let v = s.map_err(|e| anyhow!("{e}"))? as i16;
+        if i % 2 == 0 { mic.push(v) } else { them.push(v) }
+    }
+    let total = mic.len().max(them.len());
+
+    // Segments of written audio, split at zero runs over 60 s (restart padding).
+    let pad = TARGET_RATE as usize * 60;
+    let mut segments: Vec<(usize, usize)> = Vec::new();
+    let (mut start, mut zeros) = (0usize, 0usize);
+    let last = them.iter().rposition(|v| *v != 0).map(|i| i + 1).unwrap_or(0);
+    for (i, v) in them[..last].iter().enumerate() {
+        if *v == 0 {
+            zeros += 1;
+        } else {
+            if zeros > pad {
+                segments.push((start, i - zeros));
+                start = i;
+            }
+            zeros = 0;
+        }
+    }
+    segments.push((start, last));
+
+    let mut fixed = vec![0i16; total];
+    for &(from, to) in &segments {
+        let out_len = ((to - from) as f64 * factor) as usize;
+        for k in 0..out_len {
+            let at = from + k;
+            if at >= total {
+                break;
+            }
+            let pos = from as f64 + k as f64 / factor;
+            let i = pos.floor() as usize;
+            let frac = (pos - i as f64) as f32;
+            let a = them.get(i).copied().unwrap_or(0) as f32;
+            let b = them.get(i + 1).copied().unwrap_or(0) as f32;
+            fixed[at] = (a + (b - a) * frac) as i16;
+        }
+    }
+
+    let spec = hound::WavSpec { channels: 1, sample_rate: TARGET_RATE, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
+    let (mp, tp) = (dir.join("repair-mic.wav"), dir.join("repair-them.wav"));
+    let mut w = hound::WavWriter::create(&mp, spec)?;
+    for v in &mic { w.write_sample(*v)?; }
+    w.finalize()?;
+    let mut w = hound::WavWriter::create(&tp, spec)?;
+    for v in &fixed { w.write_sample(*v)?; }
+    w.finalize()?;
+    write_stereo_flac(&mp, Some(&tp), &flac)?;
+    let _ = std::fs::remove_file(&mp);
+    let _ = std::fs::remove_file(&tp);
+    for entry in std::fs::read_dir(dir)?.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name == "listen.m4a" || name.starts_with("waveform-") {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+    Ok((total as f64 / TARGET_RATE as f64, segments.len()))
 }
 
 /// Streaming downsampler: a low-pass (two Butterworth biquads at 7 kHz) to keep

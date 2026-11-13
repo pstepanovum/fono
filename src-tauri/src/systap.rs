@@ -19,7 +19,7 @@ use objc2::AnyThread;
 use objc2_core_audio::{
     kAudioAggregateDeviceIsPrivateKey, kAudioAggregateDeviceMainSubDeviceKey, kAudioAggregateDeviceNameKey,
     kAudioAggregateDeviceSubDeviceListKey, kAudioAggregateDeviceTapAutoStartKey, kAudioAggregateDeviceTapListKey,
-    kAudioAggregateDeviceUIDKey, kAudioDevicePropertyDeviceUID, kAudioHardwarePropertyDefaultOutputDevice,
+    kAudioAggregateDeviceUIDKey, kAudioDevicePropertyDeviceUID, kAudioDevicePropertyNominalSampleRate, kAudioHardwarePropertyDefaultOutputDevice,
     kAudioHardwarePropertyProcessObjectList, kAudioObjectPropertyElementMain, kAudioObjectPropertyScopeGlobal,
     kAudioObjectSystemObject, kAudioProcessPropertyIsRunningOutput, kAudioProcessPropertyPID, kAudioSubDeviceUIDKey,
     kAudioSubTapDriftCompensationKey, kAudioSubTapUIDKey, kAudioTapPropertyFormat, AudioDeviceCreateIOProcID,
@@ -139,6 +139,7 @@ unsafe extern "C-unwind" fn io_proc(
     }
     let peak = mono.iter().fold(0f32, |p, s| p.max(s.abs()));
     context.levels.bump(Track::System, peak);
+    context.levels.count_system(mono.len());
     let _ = context.tx.send(Msg::Samples(mono));
     0
 }
@@ -219,6 +220,14 @@ impl SystemTap {
             unsafe { AudioHardwareDestroyProcessTap(tap) };
             return Err(e);
         }
+
+        // The rate the audio really arrives at is the aggregate's clock, i.e. the output device's:
+        // AirPods in a call run at 16 or 24 kHz, not the 48 kHz the tap's own format claims. Reading
+        // the tap's format here once squeezed the other side of two calls into half the time.
+        let sample_rate = match get(aggregate, kAudioDevicePropertyNominalSampleRate, 0f64) {
+            Ok(rate) if rate >= 8_000.0 => rate.round() as u32,
+            _ => sample_rate,
+        };
 
         // 3. The callback, then start.
         let context = Box::into_raw(Box::new(Context { tx, levels }));

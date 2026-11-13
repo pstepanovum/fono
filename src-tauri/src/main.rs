@@ -12,6 +12,12 @@ fn main() {
         fono_lib::transcribe_cli(args.get(i + 1).map(String::as_str).unwrap_or("latest"));
         return;
     }
+    if let Some(i) = args.iter().position(|a| a == "--repair-squeezed") {
+        let id = args.get(i + 1).cloned().unwrap_or_default();
+        let factor: f64 = args.get(i + 2).and_then(|f| f.parse().ok()).unwrap_or(2.0);
+        fono_lib::repair_cli(&id, factor);
+        return;
+    }
     if std::env::args().any(|arg| arg == "--record-test") {
         fono_lib::record_test_cli();
         return;
