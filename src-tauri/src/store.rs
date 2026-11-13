@@ -376,6 +376,37 @@ pub fn playback_file(id: &str) -> Result<PathBuf> {
     Ok(listen)
 }
 
+/// Loudness over the call for the player's waveform: `bins` slots, each the peak of your channel
+/// and of theirs (0 to 1), so the player can show who was speaking where. Cached beside the audio.
+pub fn waveform(id: &str, bins: usize) -> Result<(Vec<f32>, Vec<f32>)> {
+    let dir = folder(id)?;
+    let source = dir.join("audio.flac");
+    let cache = dir.join(format!("waveform-{bins}.json"));
+    let fresh = cache.metadata().and_then(|m| m.modified()).ok() >= source.metadata().and_then(|m| m.modified()).ok();
+    if cache.exists() && fresh {
+        if let Ok(pair) = serde_json::from_slice(&std::fs::read(&cache)?) {
+            return Ok(pair);
+        }
+    }
+    let mut reader = claxon::FlacReader::open(&source).map_err(|e| anyhow!("Could not read the audio: {e}"))?;
+    let info = reader.streaminfo();
+    let channels = info.channels.max(1) as usize;
+    let total = info.samples.unwrap_or(0).max(1) as usize;
+    let per_bin = (total / bins.max(1)).max(1);
+    let (mut mic, mut system) = (vec![0f32; bins], vec![0f32; bins]);
+    for (i, sample) in reader.samples().enumerate() {
+        let value = (sample.map_err(|e| anyhow!("Could not read the audio: {e}"))?.unsigned_abs() as f32) / i16::MAX as f32;
+        let frame = i / channels;
+        let bin = (frame / per_bin).min(bins - 1);
+        let slot = if i % channels == 0 { &mut mic[bin] } else { &mut system[bin] };
+        if value > *slot {
+            *slot = value;
+        }
+    }
+    let _ = std::fs::write(&cache, serde_json::to_vec(&(&mic, &system))?);
+    Ok((mic, system))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

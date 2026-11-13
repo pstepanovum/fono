@@ -1,4 +1,4 @@
-import { convertFileSrc, invoke as tauriInvoke } from "@tauri-apps/api/core";
+import { invoke as tauriInvoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
 export type Status = "recording" | "saving" | "transcribing" | "ready" | "failed";
@@ -28,7 +28,7 @@ export type Microphone = { name: string; isDefault: boolean };
 export type McpTarget = { installed: boolean; connected: boolean; stale: boolean };
 export type McpStatus = { command: string; claudeCode: McpTarget; claudeDesktop: McpTarget };
 
-export type Overview = { hasKey: boolean; settings: Settings; folder: string; recordingCall: string | null };
+export type Overview = { hasKey: boolean; settings: Settings; folder: string; recordingCall: string | null; uiTest?: boolean };
 
 export type Live = { callId: string; elapsedSecs: number; mic: number; system: number; systemSilent: boolean; systemDown: boolean; micSilent: boolean; micName: string; micRescue?: string | null };
 
@@ -69,8 +69,15 @@ export const api = {
   previewStop: () => invoke<void>("mic_preview_stop"),
   mcpStatus: () => invoke<McpStatus>("mcp_status"),
   mergeSpeakers: (id: string, from: string, into: string) => invoke<Call>("merge_speakers", { id, from, into }),
-  /** A URL the window can play: the mono listening copy, made on first use. */
-  playbackUrl: async (id: string) => (inTauri ? convertFileSrc(await invoke<string>("playback_path", { id })) : ""),
+  /** A blob URL the window can play: the mono listening copy, made on first use. Revoke it when done. */
+  playbackUrl: async (id: string) => {
+    if (!inTauri) return "";
+    const bytes = await invoke<ArrayBuffer>("playback_audio", { id });
+    return URL.createObjectURL(new Blob([bytes], { type: "audio/mp4" }));
+  },
+  waveform: (id: string, bins: number) => invoke<{ mic: number[]; system: number[] }>("waveform", { id, bins }),
+  log: (message: string) => invoke<void>("ui_log", { message }).catch(() => {}),
+  quit: () => invoke<void>("quit_app"),
   setLaunchAtLogin: (enabled: boolean) => invoke<boolean>("set_launch_at_login", { enabled }),
   switchMicrophone: (microphone: string | null) => invoke<void>("switch_microphone", { microphone }),
   mcpConnect: (which: "claude-code" | "claude-desktop") => invoke<McpStatus>("mcp_connect", { which }),

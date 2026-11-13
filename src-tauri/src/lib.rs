@@ -65,6 +65,8 @@ struct Overview {
     settings: Settings,
     folder: String,
     recording_call: Option<String>,
+    /// Set when started with --ui-test-playback: the window plays the newest call muted, logs, and quits.
+    ui_test: bool,
 }
 
 #[tauri::command]
@@ -75,6 +77,7 @@ fn overview(app: AppHandle, state: tauri::State<AppState>) -> CmdResult<Overview
         settings: store::load_settings(&config_dir(&app)),
         folder: store::root().map_err(err)?.to_string_lossy().into_owned(),
         recording_call,
+        ui_test: std::env::args().any(|a| a == "--ui-test-playback"),
     })
 }
 
@@ -408,14 +411,45 @@ fn merge_speakers(app: AppHandle, id: String, from: String, into: String) -> Cmd
     Ok(call)
 }
 
-/// The listening copy's path, made on first use; the window plays it through the asset protocol.
+/// The listening copy's bytes, made on first use. Sent over IPC as raw bytes and played from a
+/// blob URL: the file-URL route (asset protocol) did not play audio in the window.
 #[tauri::command]
-async fn playback_path(id: String) -> CmdResult<String> {
-    tauri::async_runtime::spawn_blocking(move || store::playback_file(&id))
+async fn playback_audio(id: String) -> CmdResult<tauri::ipc::Response> {
+    let bytes = tauri::async_runtime::spawn_blocking(move || store::playback_file(&id).and_then(|p| Ok(std::fs::read(p)?)))
         .await
         .map_err(err)?
-        .map(|p| p.to_string_lossy().into_owned())
+        .map_err(|e| format!("{e:#}"))?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+#[derive(Serialize)]
+struct Waveform {
+    mic: Vec<f32>,
+    system: Vec<f32>,
+}
+
+#[tauri::command]
+async fn waveform(id: String, bins: usize) -> CmdResult<Waveform> {
+    let bins = bins.clamp(50, 2000);
+    tauri::async_runtime::spawn_blocking(move || store::waveform(&id, bins))
+        .await
+        .map_err(err)?
+        .map(|(mic, system)| Waveform { mic, system })
         .map_err(|e| format!("{e:#}"))
+}
+
+/// Errors from the window, kept in ui.log next to the settings for diagnosis.
+#[tauri::command]
+fn quit_app(app: AppHandle) {
+    app.exit(0);
+}
+
+#[tauri::command]
+fn ui_log(message: String) {
+    use std::io::Write;
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(store::config_dir().join("ui.log")) {
+        let _ = writeln!(f, "{} {}", chrono::Local::now().format("%F %T"), message);
+    }
 }
 
 /// Turns starting at login on or off. Fono then opens quietly in the menu bar.
@@ -633,7 +667,10 @@ pub fn run() {
             rename_call,
             rename_speaker,
             merge_speakers,
-            playback_path,
+            playback_audio,
+            waveform,
+            ui_log,
+            quit_app,
             set_launch_at_login,
             delete_call,
             retranscribe,

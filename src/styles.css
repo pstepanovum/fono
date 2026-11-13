@@ -1261,22 +1261,28 @@ a:hover {
   bottom: 16px;
   z-index: 5;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: 14px;
   margin-top: 36px;
-  padding: 10px 14px;
+  padding: 10px 12px 10px 10px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);
   background: var(--raised);
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
 }
 
+.player-controls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
 .player-play {
   display: grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
-  flex: none;
+  width: 36px;
+  height: 36px;
   border: none;
   border-radius: var(--radius);
   background: var(--accent);
@@ -1287,40 +1293,94 @@ a:hover {
   background: var(--accent-strong);
 }
 
-.player-time {
-  flex: none;
-  min-width: 42px;
-  font-size: 12px;
+.player-skip {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: none;
+  border-radius: var(--radius);
+  background: transparent;
   color: var(--muted);
 }
 
-.player-track {
+.player-skip:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.player-time {
+  flex: none;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.wave {
   position: relative;
-  flex: 1;
-  height: 24px;
+  flex: 1 1 0;
+  min-width: 80px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 36px;
+  overflow: hidden;
   cursor: pointer;
 }
 
-.player-track::before {
-  content: "";
-  position: absolute;
-  inset: 10px 0;
-  border-radius: 2px;
-  background: var(--line);
+.wave-bar {
+  flex: 0 0 2px;
+  border-radius: 1px;
+  opacity: 0.28;
+  transition: opacity 120ms;
 }
 
-.player-fill {
-  position: absolute;
-  top: 10px;
-  bottom: 10px;
-  left: 0;
-  border-radius: 2px;
+.wave-bar.you {
   background: var(--accent);
+}
+
+.wave-bar.them {
+  background: #e9b949;
+}
+
+.wave-bar.done {
+  opacity: 1;
+}
+
+.wave:hover .wave-bar {
+  opacity: 0.5;
+}
+
+.wave:hover .wave-bar.done {
+  opacity: 1;
+}
+
+.wave-head {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  width: 1px;
+  background: var(--text);
+  opacity: 0.7;
+  pointer-events: none;
+}
+
+.wave-hover {
+  position: absolute;
+  top: -2px;
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+  background: var(--text);
+  color: var(--bg);
+  font-size: 11px;
+  transform: translateX(-50%);
+  pointer-events: none;
+  white-space: nowrap;
 }
 
 .player-rate {
   flex: none;
-  min-width: 44px;
+  min-width: 40px;
   height: 28px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);
@@ -1334,6 +1394,7 @@ a:hover {
 }
 
 .player-error {
+  flex-basis: 100%;
   font-size: 12px;
   color: var(--rec);
 }

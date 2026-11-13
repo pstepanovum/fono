@@ -84,6 +84,12 @@ export async function invoke(cmd: string, _args?: unknown): Promise<unknown> {
         claudeCode: { installed: true, connected: true, stale: false },
         claudeDesktop: { installed: true, connected: false, stale: false },
       };
+    case "waveform": {
+      const bins = (_args as { bins: number }).bins;
+      const mic = Array.from({ length: bins }, (_, i) => (Math.floor(i / 18) % 3 === 0 ? 0.25 + Math.abs(Math.sin(i * 0.7)) * 0.5 : 0.02));
+      const system = Array.from({ length: bins }, (_, i) => (Math.floor(i / 18) % 3 !== 0 ? 0.2 + Math.abs(Math.sin(i * 0.9)) * 0.55 : 0.02));
+      return { mic, system };
+    }
     case "check_audio":
       await new Promise((r) => setTimeout(r, 1500));
       return { systemOk: true, micOk: true, systemPeak: 0.4, micPeak: 0.1, output: "External Headphones", microphone: "External Microphone" };

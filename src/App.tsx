@@ -17,6 +17,8 @@ import {
   Play,
   Pause,
   ArrowsMerge,
+  ClockClockwise,
+  ClockCounterClockwise,
 } from "@phosphor-icons/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -118,6 +120,29 @@ export default function App() {
   }, [toast]);
 
   const recording = overview?.recordingCall ?? null;
+
+  // `Fono --ui-test-playback`: play the newest call muted through the real player path, log, quit.
+  const uiTest = overview?.uiTest ?? false;
+  useEffect(() => {
+    if (!uiTest || calls.length === 0) return;
+    (async () => {
+      const id = calls[0].id;
+      try {
+        const url = await api.playbackUrl(id);
+        const el = new Audio(url);
+        el.muted = true;
+        await el.play();
+        await new Promise((r) => setTimeout(r, 2500));
+        await api.log(`ui-test playback ${id}: currentTime=${el.currentTime.toFixed(2)} duration=${el.duration.toFixed(1)} paused=${el.paused} error=${el.error?.code ?? "none"}`);
+        el.pause();
+        const wave = await api.waveform(id, 240);
+        await api.log(`ui-test waveform: bins=${wave.mic.length} youPeak=${Math.max(...wave.mic).toFixed(3)} themPeak=${Math.max(...wave.system).toFixed(3)}`);
+      } catch (e) {
+        await api.log(`ui-test failed: ${e}`);
+      }
+      await api.quit();
+    })();
+  }, [uiTest, calls]);
 
   // While recording, the timer and meters poll the core.
   useEffect(() => {
@@ -848,7 +873,8 @@ function McpSection({ say }: { say: Say }) {
   );
 }
 
-/** Plays the call: the mono listening copy is made on the first press. */
+/** Plays the call. The mono listening copy is fetched on the first press; the waveform shows who
+ * spoke when (your channel green, theirs gold) and is the seek bar. */
 function Player(props: {
   callId: string;
   duration: number;
@@ -862,19 +888,43 @@ function Player(props: {
   const [length, setLength] = useState(duration);
   const [rate, setRate] = useState(1);
   const [error, setError] = useState("");
+  const [wave, setWave] = useState<{ mic: number[]; system: number[] } | null>(null);
+  const [hover, setHover] = useState<number | null>(null);
+  const loading = useRef<Promise<HTMLAudioElement | null> | null>(null);
+  const BINS = 600;
+  // As many bars as fit: 2 px bars with 2 px gaps, recounted when the window resizes.
+  const waveBox = useRef<HTMLDivElement | null>(null);
+  const [slots, setSlots] = useState(120);
+  useEffect(() => {
+    const box = waveBox.current;
+    if (!box) return;
+    const fit = () => setSlots(Math.max(20, Math.floor(box.clientWidth / 4)));
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    setWave(null);
+    api.waveform(callId, BINS).then(setWave).catch((e) => api.log(`waveform: ${e}`));
+  }, [callId]);
 
   // A new call gets a fresh player.
   useEffect(() => {
     const el = new Audio();
     el.preload = "auto";
     audio.current = el;
+    loading.current = null;
+    setState("idle");
+    setTime(0);
     const tick = () => {
       setTime(el.currentTime);
       onTime(el.currentTime);
     };
     el.addEventListener("timeupdate", tick);
     el.addEventListener("seeked", tick);
-    el.addEventListener("loadedmetadata", () => isFinite(el.duration) && setLength(el.duration));
+    el.addEventListener("loadedmetadata", () => isFinite(el.duration) && el.duration > 0 && setLength(el.duration));
     el.addEventListener("play", () => {
       setState("playing");
       onPlaying(true);
@@ -884,65 +934,92 @@ function Player(props: {
       onPlaying(false);
     });
     el.addEventListener("ended", () => setState("paused"));
+    el.addEventListener("error", () => {
+      const code = el.error?.code;
+      setError("This audio could not be played.");
+      setState("idle");
+      api.log(`audio element error ${code}: ${el.error?.message ?? ""}`);
+    });
     return () => {
       el.pause();
-      el.src = "";
+      if (el.src.startsWith("blob:")) URL.revokeObjectURL(el.src);
+      el.removeAttribute("src");
       audio.current = null;
       onPlaying(null);
       onTime(0);
     };
   }, [callId, audio, onTime, onPlaying]);
 
-  const load = useCallback(async () => {
+  const load = useCallback(() => {
     const el = audio.current;
-    if (!el) return null;
-    if (el.src) return el;
+    if (!el) return Promise.resolve(null);
+    if (el.src) return Promise.resolve(el);
+    if (loading.current) return loading.current;
     setState("loading");
     setError("");
-    try {
-      const url = await api.playbackUrl(callId);
-      if (!url) throw new Error("Playback works in the app");
-      el.src = url;
-      el.playbackRate = rate;
-      return el;
-    } catch (e) {
-      setError(String(e));
-      setState("idle");
-      return null;
-    }
+    loading.current = api
+      .playbackUrl(callId)
+      .then((url) => {
+        if (!url) throw new Error("Playback works in the app");
+        el.src = url;
+        el.playbackRate = rate;
+        return el;
+      })
+      .catch((e) => {
+        setError(String(e));
+        setState("idle");
+        api.log(`playback load: ${e}`);
+        loading.current = null;
+        return null;
+      });
+    return loading.current;
   }, [audio, callId, rate]);
 
-  const toggle = useCallback(async () => {
+  const play = useCallback(async (from?: number) => {
     const el = await load();
     if (!el) return;
-    if (el.paused) el.play();
-    else el.pause();
-  }, [load]);
+    if (from !== undefined) el.currentTime = Math.max(0, Math.min(from, length));
+    try {
+      await el.play();
+    } catch (e) {
+      setError("This audio could not be played.");
+      api.log(`play(): ${e}`);
+    }
+  }, [load, length]);
+
+  const toggle = useCallback(async () => {
+    const el = audio.current;
+    if (el && el.src && !el.paused) el.pause();
+    else play();
+  }, [audio, play]);
+
+  const skip = useCallback((by: number) => play((audio.current?.currentTime ?? 0) + by), [audio, play]);
 
   // A click on a line's time asks to play from there.
   useEffect(() => {
-    const onPlay = async (e: Event) => {
-      const el = await load();
-      if (!el) return;
-      el.currentTime = (e as CustomEvent<number>).detail;
-      el.play();
-    };
+    const onPlay = (e: Event) => play((e as CustomEvent<number>).detail);
     window.addEventListener("fono-play", onPlay);
     return () => window.removeEventListener("fono-play", onPlay);
-  }, [load]);
+  }, [play]);
 
-  // Space plays and pauses, unless typing.
+  // Space plays and pauses, the arrows skip 5 seconds, unless typing.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const typing = (e.target as HTMLElement)?.closest("input, textarea, select");
-      if (e.code === "Space" && !typing) {
+      if ((e.target as HTMLElement)?.closest("input, textarea, select")) return;
+      if (e.code === "Space") {
         e.preventDefault();
         toggle();
+      } else if (e.code === "ArrowLeft" && audio.current?.src) {
+        e.preventDefault();
+        skip(-5);
+      } else if (e.code === "ArrowRight" && audio.current?.src) {
+        e.preventDefault();
+        skip(5);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [toggle]);
+  }, [toggle, skip, audio]);
 
   const setSpeed = () => {
     const next = rate === 1 ? 1.25 : rate === 1.25 ? 1.5 : rate === 1.5 ? 2 : 1;
@@ -950,35 +1027,72 @@ function Player(props: {
     if (audio.current) audio.current.playbackRate = next;
   };
 
-  const scrub = async (e: React.MouseEvent<HTMLDivElement>) => {
+  const at = (e: React.MouseEvent<HTMLDivElement>) => {
     const box = e.currentTarget.getBoundingClientRect();
-    const t = Math.max(0, Math.min(1, (e.clientX - box.left) / box.width)) * length;
-    const el = await load();
-    if (!el) return;
-    el.currentTime = t;
-    if (el.paused) el.play();
+    return Math.max(0, Math.min(1, (e.clientX - box.left) / box.width)) * length;
   };
+
+  const progress = length ? time / length : 0;
+  // Fold the fetched peaks into the bars that fit, and scale to this call's loudest moment so a quiet call still reads.
+  const bars = Array.from({ length: slots }, (_, i) => {
+    if (!wave) return { m: 0, s: 0 };
+    const from = Math.floor((i * wave.mic.length) / slots);
+    const to = Math.max(from + 1, Math.floor(((i + 1) * wave.mic.length) / slots));
+    let m = 0;
+    let s = 0;
+    for (let j = from; j < to; j++) {
+      m = Math.max(m, wave.mic[j] ?? 0);
+      s = Math.max(s, wave.system[j] ?? 0);
+    }
+    return { m, s };
+  });
+  const loudest = Math.max(0.001, ...bars.map((b) => Math.max(b.m, b.s)));
+  const height = (v: number) => `${Math.max(8, Math.min(100, Math.pow(v / loudest, 0.65) * 100))}%`;
 
   return (
     <div className="player">
-      <button className="player-play" onClick={toggle} title={state === "playing" ? "Pause (Space)" : "Play (Space)"}>
-        {state === "loading" ? (
-          <CircleNotch size={16} className="spin" />
-        ) : state === "playing" ? (
-          <Pause size={16} weight="fill" />
-        ) : (
-          <Play size={16} weight="fill" />
-        )}
-      </button>
+      <div className="player-controls">
+        <button className="player-skip" onClick={() => skip(-15)} title="Back 15 seconds (←: 5 s)">
+          <ClockCounterClockwise size={16} />
+        </button>
+        <button className="player-play" onClick={toggle} title={state === "playing" ? "Pause (Space)" : "Play (Space)"}>
+          {state === "loading" ? <CircleNotch size={17} className="spin" /> : state === "playing" ? <Pause size={17} weight="fill" /> : <Play size={17} weight="fill" />}
+        </button>
+        <button className="player-skip" onClick={() => skip(15)} title="Forward 15 seconds (→: 5 s)">
+          <ClockClockwise size={16} />
+        </button>
+      </div>
       <span className="player-time mono">{clock(time)}</span>
-      <div className="player-track" onClick={scrub}>
-        <div className="player-fill" style={{ width: `${length ? (time / length) * 100 : 0}%` }} />
+      <div
+        className="wave"
+        ref={waveBox}
+        onClick={(e) => play(at(e))}
+        onMouseMove={(e) => setHover(at(e))}
+        onMouseLeave={() => setHover(null)}
+      >
+        {bars.map((b, i) => {
+          const done = (i + 0.5) / bars.length <= progress;
+          const theirs = b.s > b.m;
+          return (
+            <span
+              key={i}
+              className={`wave-bar ${theirs ? "them" : "you"} ${done ? "done" : ""}`}
+              style={{ height: height(Math.max(b.m, b.s)) }}
+            />
+          );
+        })}
+        <span className="wave-head" style={{ left: `${progress * 100}%` }} />
+        {hover !== null ? (
+          <span className="wave-hover mono" style={{ left: `${(hover / (length || 1)) * 100}%` }}>
+            {clock(hover)}
+          </span>
+        ) : null}
       </div>
       <span className="player-time mono">{clock(length)}</span>
       <button className="player-rate mono" onClick={setSpeed} title="Speed">
         {rate}×
       </button>
-      {error ? <span className="player-error">{error}</span> : null}
+      {error ? <div className="player-error">{error}</div> : null}
     </div>
   );
 }
