@@ -50,6 +50,9 @@ pub struct Call {
     /// Names given to speakers, keyed "channel:speaker" (0 is you, 1 is them).
     #[serde(default)]
     pub speakers: BTreeMap<String, String>,
+    /// The video recorded with the call (window plus webcam), a file in the call's folder.
+    #[serde(default)]
+    pub video: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -79,11 +82,26 @@ pub struct Settings {
     /// Start Fono, in the menu bar, when you log in.
     #[serde(default)]
     pub launch_at_login: bool,
+    /// Record video (the chosen window plus the webcam) along with the audio.
+    #[serde(default)]
+    pub record_video: bool,
+    /// The window the video shows.
+    #[serde(default)]
+    pub video_window: Option<crate::video::WindowChoice>,
+    /// The camera for the bubble, by id; None is the Mac's default, "none" is no bubble.
+    #[serde(default)]
+    pub video_camera: Option<String>,
+    /// Where the bubble sits: br, bl, tr or tl.
+    #[serde(default)]
+    pub video_corner: Option<String>,
+    /// The bubble's size: s, m or l.
+    #[serde(default)]
+    pub video_bubble: Option<String>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { name: account_first_name().unwrap_or_else(|| "Me".into()), language: "en".into(), microphone: None, room_speakers: false, launch_at_login: false }
+        Self { name: account_first_name().unwrap_or_else(|| "Me".into()), language: "en".into(), microphone: None, room_speakers: false, launch_at_login: false, record_video: false, video_window: None, video_camera: None, video_corner: None, video_bubble: None }
     }
 }
 
@@ -147,6 +165,7 @@ pub fn new_call() -> Result<Call> {
         folder: None,
         pinned: false,
         speakers: BTreeMap::new(),
+        video: None,
     };
     save(&call)?;
     Ok(call)

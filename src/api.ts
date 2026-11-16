@@ -15,6 +15,7 @@ export type Call = {
   folder?: string | null;
   pinned?: boolean;
   speakers: Record<string, string>;
+  video?: string | null;
 };
 
 export type Utterance = { start: number; end: number; channel: number; speaker: number; text: string };
@@ -23,7 +24,27 @@ export type Hit = Call & { snippet?: string | null };
 
 export type CallDetail = Call & { utterances: Utterance[]; path: string };
 
-export type Settings = { name: string; language: string; microphone?: string | null; roomSpeakers?: boolean; launchAtLogin?: boolean };
+export type WindowChoice = { bundle: string; app: string; title: string };
+
+export type Settings = {
+  name: string;
+  language: string;
+  microphone?: string | null;
+  roomSpeakers?: boolean;
+  launchAtLogin?: boolean;
+  recordVideo?: boolean;
+  videoWindow?: WindowChoice | null;
+  videoCamera?: string | null;
+  videoCorner?: string | null;
+  videoBubble?: string | null;
+};
+
+export type VideoSources = {
+  windows: (WindowChoice & { width: number; height: number; onScreen: boolean })[];
+  cameras: { id: string; name: string; isDefault: boolean }[];
+  screen: "granted" | "denied";
+  camera: "granted" | "denied" | "unknown";
+};
 
 export type Microphone = { name: string; isDefault: boolean };
 
@@ -32,7 +53,20 @@ export type McpStatus = { command: string; claudeCode: McpTarget; claudeDesktop:
 
 export type Overview = { hasKey: boolean; settings: Settings; folder: string; recordingCall: string | null; uiTest?: boolean };
 
-export type Live = { callId: string; elapsedSecs: number; mic: number; system: number; systemSilent: boolean; systemDown: boolean; micSilent: boolean; micName: string; micRescue?: string | null };
+export type LiveVideo = { window: string; cameraOn: boolean; camera?: string | null; corner: string; bubble: string; problem?: string | null };
+
+export type Live = {
+  callId: string;
+  elapsedSecs: number;
+  mic: number;
+  system: number;
+  systemSilent: boolean;
+  systemDown: boolean;
+  micSilent: boolean;
+  micName: string;
+  micRescue?: string | null;
+  video?: LiveVideo | null;
+};
 
 export type Check = { systemOk: boolean; micOk: boolean; systemPeak: number; micPeak: number; output: string; microphone: string; error?: string | null };
 
@@ -54,6 +88,10 @@ export const api = {
   saveApiKey: (key: string) => invoke<void>("save_api_key", { key }),
   removeApiKey: () => invoke<void>("remove_api_key"),
   start: () => invoke<Call>("start_recording"),
+  videoSources: () => invoke<VideoSources>("video_sources"),
+  videoTest: () => invoke<void>("video_test"),
+  videoControl: (what: "start" | "camera" | "corner" | "bubble", value = "") => invoke<void>("video_control", { what, value }),
+  openVideo: (id: string) => invoke<void>("open_video", { id }),
   stop: () => invoke<Call | null>("stop_recording"),
   live: () => invoke<Live | null>("recording_status"),
   list: () => invoke<Call[]>("list_calls"),

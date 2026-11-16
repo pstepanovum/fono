@@ -6,5 +6,7 @@
   <string>Fono records your side of the call from the microphone.</string>
   <key>NSAudioCaptureUsageDescription</key>
   <string>Fono records the other side of the call from your Mac's sound.</string>
+  <key>NSCameraUsageDescription</key>
+  <string>Fono puts your webcam in a bubble on the videos you choose to record.</string>
 </dict>
 </plist>

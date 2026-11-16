@@ -235,11 +235,40 @@ button {
   margin: 0 16px 20px;
 }
 
+.record-row {
+  display: flex;
+  gap: 6px;
+}
+
+.video-toggle {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--raised);
+  color: var(--muted);
+  transition: background 120ms, color 120ms, border-color 120ms;
+}
+
+.video-toggle:hover {
+  color: var(--text);
+}
+
+.video-toggle.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
 .record-btn {
   position: relative;
   display: flex;
+  flex: 1;
   align-items: center;
-  width: 100%;
+  min-width: 0;
   height: 44px;
   padding: 0 14px;
   gap: 10px;
@@ -1696,4 +1725,77 @@ a:hover {
 
 .call-folder select:focus {
   border-color: var(--accent);
+}
+
+.field-help.warn {
+  color: var(--warn);
+}
+
+/* ---------- Video during a call ---------- */
+
+.live-video {
+  display: grid;
+  gap: 6px;
+  margin: 10px 0;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.live-video-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--accent);
+  font-size: 12px;
+}
+
+.live-video-window {
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.live-video-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.live-video-camera {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+}
+
+.seg {
+  display: flex;
+  gap: 2px;
+}
+
+.seg-btn {
+  display: grid;
+  place-items: center;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.seg-btn:hover {
+  color: var(--text);
+}
+
+.seg-btn.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
 }

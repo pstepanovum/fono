@@ -129,6 +129,7 @@ mod tests {
             folder: None,
             pinned: false,
             speakers: BTreeMap::from([("1:0".to_string(), "John".to_string())]),
+            video: None,
         }
     }
 

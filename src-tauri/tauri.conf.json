@@ -7,7 +7,7 @@
     "frontendDist": "../dist",
     "devUrl": "http://localhost:1420",
     "beforeDevCommand": "npm run dev",
-    "beforeBuildCommand": "npm run build"
+    "beforeBuildCommand": "npm run build && sh video/build.sh"
   },
   "app": {
     "macOSPrivateApi": true,
@@ -52,6 +52,9 @@
       "minimumSystemVersion": "14.2",
       "entitlements": "Entitlements.plist",
       "signingIdentity": "-"
-    }
+    },
+    "externalBin": [
+      "binaries/fono-video"
+    ]
   }
 }

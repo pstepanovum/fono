@@ -4,6 +4,7 @@ mod format;
 mod importer;
 mod integrations;
 mod transcribe;
+mod video;
 pub mod mcp;
 mod store;
 mod systap;
@@ -24,6 +25,9 @@ use store::{Call, CallDetail, Settings, Status};
 struct Active {
     call_id: String,
     recording: audio::Recording,
+    /// The audio's time zero on the wall clock, to line the video up with it.
+    audio_started_ms: i64,
+    video: Option<video::Run>,
 }
 
 #[derive(Default)]
@@ -112,7 +116,9 @@ fn start(app: &AppHandle) -> anyhow::Result<Call> {
         return store::load(&a.call_id);
     }
     let call = store::new_call()?;
-    let microphone = store::load_settings(&config_dir(app)).microphone;
+    let settings = store::load_settings(&config_dir(app));
+    let microphone = settings.microphone.clone();
+    let audio_started_ms = video::now_ms();
     let recording = match audio::Recording::start(&store::folder(&call.id)?, microphone.as_deref()) {
         Ok(r) => r,
         Err(e) => {
@@ -120,7 +126,19 @@ fn start(app: &AppHandle) -> anyhow::Result<Call> {
             return Err(e);
         }
     };
-    *active = Some(Active { call_id: call.id.clone(), recording });
+    // The video is extra: if it cannot start, the call records audio as always and says why.
+    let video = if settings.record_video {
+        match video::start(&store::folder(&call.id)?, &settings) {
+            Ok(run) => Some(run),
+            Err(e) => {
+                let _ = store::update(&call.id, |c| c.warning = Some(format!("No video: {e:#}")));
+                None
+            }
+        }
+    } else {
+        None
+    };
+    *active = Some(Active { call_id: call.id.clone(), recording, audio_started_ms, video });
     drop(active);
     recording_changed(app, true);
     changed(app);
@@ -129,9 +147,12 @@ fn start(app: &AppHandle) -> anyhow::Result<Call> {
 
 fn stop(app: &AppHandle) -> anyhow::Result<Option<Call>> {
     let state = app.state::<AppState>();
-    let Some(Active { call_id, recording }) = state.active.lock().unwrap().take() else {
+    let Some(Active { call_id, recording, audio_started_ms, mut video }) = state.active.lock().unwrap().take() else {
         return Ok(None);
     };
+    if let Some(v) = video.as_mut() {
+        v.signal_stop(); // end the picture with the sound, not after the audio is saved
+    }
     let call = store::update(&call_id, |c| c.status = Status::Saving)?;
     recording_changed(app, false);
     changed(app);
@@ -141,9 +162,20 @@ fn stop(app: &AppHandle) -> anyhow::Result<Option<Call>> {
         let saved = store::audio_path(&call_id).and_then(|out| recording.finish(&out));
         match saved {
             Ok(finished) => {
+                let mut notes = finished.notes.clone();
+                let mut video_file = None;
+                if let (Some(v), Ok(audio)) = (video, store::audio_path(&call_id)) {
+                    let (file, video_notes) = v.finish(&audio, audio_started_ms);
+                    video_file = file;
+                    notes.extend(video_notes);
+                }
                 let _ = store::update(&call_id, |c| {
                     c.duration_secs = finished.duration_secs;
-                    c.warning = (!finished.notes.is_empty()).then(|| finished.notes.join(" "));
+                    c.video = video_file.clone();
+                    if let Some(w) = c.warning.take() {
+                        notes.insert(0, w);
+                    }
+                    c.warning = (!notes.is_empty()).then(|| notes.join(" "));
                     c.devices = Some(match &finished.system_device {
                         Some(system) => format!("{} · {}", finished.mic_device, system),
                         None => finished.mic_device.clone(),
@@ -172,10 +204,17 @@ fn transcribe_now(app: &AppHandle, call_id: &str) {
 
 /// Quitting mid-call keeps the audio: it is saved here, and the call waits for Transcribe.
 fn save_before_quit(app: &AppHandle) {
-    let Some(Active { call_id, recording }) = app.state::<AppState>().active.lock().unwrap().take() else {
+    let Some(Active { call_id, recording, audio_started_ms, mut video }) = app.state::<AppState>().active.lock().unwrap().take() else {
         return;
     };
+    if let Some(v) = video.as_mut() {
+        v.signal_stop();
+    }
     let saved = store::audio_path(&call_id).and_then(|out| recording.finish(&out));
+    if let (Some(v), Ok(audio), true) = (video, store::audio_path(&call_id), saved.is_ok()) {
+        let (file, _) = v.finish(&audio, audio_started_ms);
+        let _ = store::update(&call_id, |c| c.video = file);
+    }
     let _ = store::update(&call_id, |c| {
         c.status = Status::Failed;
         match saved {
@@ -232,12 +271,15 @@ struct Live {
     mic_name: String,
     /// Set when Fono switched microphones by itself.
     mic_rescue: Option<String>,
+    /// The video beside the audio, when one is recording.
+    video: Option<video::LiveVideo>,
 }
 
 #[tauri::command]
 fn recording_status(state: tauri::State<AppState>) -> Option<Live> {
     let active = state.active.lock().unwrap();
     active.as_ref().map(|a| Live {
+        video: a.video.as_ref().map(video::Run::live),
         call_id: a.call_id.clone(),
         elapsed_secs: a.recording.started.elapsed().as_secs_f64(),
         mic: a.recording.levels.take(audio::Track::Mic),
@@ -528,6 +570,66 @@ fn retranscribe(app: AppHandle, id: String) -> CmdResult<()> {
     Ok(())
 }
 
+/// Live video controls: "start" adds video to a call already recording; "camera", "corner" and
+/// "bubble" change the layout from now on. Corner and size are kept for the next calls too.
+#[tauri::command]
+fn video_control(app: AppHandle, state: tauri::State<AppState>, what: String, value: String) -> CmdResult<()> {
+    let mut active = state.active.lock().unwrap();
+    let a = active.as_mut().ok_or("Nothing is recording")?;
+    let settings = store::load_settings(&config_dir(&app));
+    if what == "start" {
+        if let Some(run) = a.video.as_mut() {
+            if !run.ended() {
+                return Ok(());
+            }
+        }
+        // A fresh start replaces a video that never got going.
+        let run = video::start(&store::folder(&a.call_id).map_err(err)?, &settings).map_err(|e| format!("{e:#}"))?;
+        a.video = Some(run);
+        let _ = store::update(&a.call_id, |c| {
+            if c.warning.as_deref().is_some_and(|w| w.starts_with("No video")) {
+                c.warning = None;
+            }
+        });
+        return Ok(());
+    }
+    let run = a.video.as_mut().ok_or("No video is recording")?;
+    run.control(&what, &value).map_err(|e| format!("{e:#}"))?;
+    if what == "corner" || what == "bubble" {
+        let mut next = settings;
+        if what == "corner" {
+            next.video_corner = Some(value);
+        } else {
+            next.video_bubble = Some(value);
+        }
+        let _ = store::save_settings(&config_dir(&app), &next);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn video_sources() -> CmdResult<serde_json::Value> {
+    tauri::async_runtime::spawn_blocking(video::sources).await.map_err(err)?.map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+async fn video_test(app: AppHandle) -> CmdResult<()> {
+    let settings = store::load_settings(&config_dir(&app));
+    tauri::async_runtime::spawn_blocking(move || video::test(&settings)).await.map_err(err)?.map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+fn open_video(id: String) -> CmdResult<()> {
+    let call = store::load(&id).map_err(err)?;
+    let file = call.video.ok_or("This call has no video")?;
+    let path = store::folder(&id).map_err(err)?.join(file);
+    if !path.exists() {
+        return Err("The video file is gone from the call's folder".into());
+    }
+    std::process::Command::new("open").arg(&path).spawn().map_err(err)?;
+    Ok(())
+}
+
 #[tauri::command]
 fn reveal(id: Option<String>) -> CmdResult<()> {
     let path = match id {
@@ -696,6 +798,10 @@ pub fn run() {
             remove_api_key,
             start_recording,
             stop_recording,
+            video_sources,
+            video_control,
+            video_test,
+            open_video,
             recording_status,
             list_calls,
             search_calls,

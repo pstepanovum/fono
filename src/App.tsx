@@ -23,10 +23,25 @@ import {
   Plus,
   FolderSimplePlus,
   ClockCounterClockwise,
+  VideoCamera,
+  VideoCameraSlash,
 } from "@phosphor-icons/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { api, on, type Check, type Hit, type McpStatus, type Microphone as Mic, type Call, type CallDetail, type Live, type Overview, type Settings } from "./api";
+import {
+  api,
+  on,
+  type Check,
+  type Hit,
+  type McpStatus,
+  type Microphone as Mic,
+  type Call,
+  type CallDetail,
+  type Live,
+  type Overview,
+  type Settings,
+  type VideoSources,
+} from "./api";
 import { blocks, clock, duration, speakerColor, speakerName, speakersOf, toText, when } from "./transcript";
 
 type View = { kind: "call"; id: string } | { kind: "settings" } | { kind: "home" };
@@ -237,14 +252,17 @@ export default function App() {
 
         <div className="record">
           {recording ? (
-            <LiveCard live={live} onStop={stop} settings={overview.settings} onSaved={refresh} />
+            <LiveCard live={live} onStop={stop} settings={overview.settings} onSaved={refresh} onSettings={goSettings} say={say} />
           ) : (
             <>
-              <button className="record-btn" onClick={start}>
-                <Microphone size={18} weight="bold" />
-                Record
-                <span className="hint">⌥⌘R</span>
-              </button>
+              <div className="record-row">
+                <button className="record-btn" onClick={start}>
+                  <Microphone size={18} weight="bold" />
+                  Record
+                  <span className="hint">⌥⌘R</span>
+                </button>
+                <VideoToggle settings={overview.settings} onSaved={refresh} onSettings={goSettings} say={say} />
+              </div>
               <MicPicker settings={overview.settings} onSaved={refresh} compact />
               <button className="import-btn" onClick={async () => importPaths(await api.pickFiles())}>
                 <UploadSimple size={14} /> Import audio or video
@@ -382,7 +400,21 @@ export default function App() {
   );
 }
 
-function LiveCard({ live, onStop, settings, onSaved }: { live: Live | null; onStop: () => void; settings: Settings; onSaved: () => void }) {
+function LiveCard({
+  live,
+  onStop,
+  settings,
+  onSaved,
+  onSettings,
+  say,
+}: {
+  live: Live | null;
+  onStop: () => void;
+  settings: Settings;
+  onSaved: () => void;
+  onSettings: () => void;
+  say: Say;
+}) {
   // Peaks are read and reset every tick; a short decay keeps the meters calm.
   const smooth = useRef({ mic: 0, system: 0 });
   const mic = Math.max(live?.mic ?? 0, smooth.current.mic * 0.82);
@@ -412,6 +444,7 @@ function LiveCard({ live, onStop, settings, onSaved }: { live: Live | null; onSt
         </div>
       </div>
       <LiveMicPicker live={live} settings={settings} onSaved={onSaved} />
+      <LiveVideoControls live={live} settings={settings} onSettings={onSettings} say={say} />
       <button className="stop-btn" onClick={onStop}>
         <Stop size={14} weight="fill" /> Stop
         <span className="mono" style={{ opacity: 0.7, fontSize: 11, letterSpacing: 0 }}>
@@ -438,6 +471,85 @@ function LiveCard({ live, onStop, settings, onSaved }: { live: Live | null; onSt
           </button>
         </div>
       ) : null}
+    </div>
+  );
+}
+
+/** Video during a call: start it late, turn the webcam off and on, switch camera, move or resize the bubble. */
+function LiveVideoControls({ live, settings, onSettings, say }: { live: Live | null; settings: Settings; onSettings: () => void; say: Say }) {
+  const [cameras, setCameras] = useState<VideoSources["cameras"]>([]);
+  const video = live?.video;
+  useEffect(() => {
+    if (video) api.videoSources().then((s) => setCameras(s.cameras)).catch(() => {});
+  }, [Boolean(video)]); // eslint-disable-line react-hooks/exhaustive-deps
+  const act = (what: "start" | "camera" | "corner" | "bubble", value = "") =>
+    api.videoControl(what, value).catch((e) => say(String(e), "bad"));
+
+  if (!live) return null;
+  if (!video) {
+    return (
+      <button className="import-btn" onClick={() => (settings.videoWindow ? act("start") : (onSettings(), say("Choose the window to record under Video.")))}>
+        <VideoCamera size={14} /> Add video from now
+      </button>
+    );
+  }
+  if (video.problem) {
+    return (
+      <div className="alarm">
+        <strong>No video</strong>
+        <span>{video.problem} The audio is still recording.</span>
+        <button className="btn" onClick={() => act("start")}>
+          Try again
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div className="live-video">
+      <div className="live-video-top">
+        <VideoCamera size={13} weight="fill" />
+        <span className="live-video-window" title={video.window}>
+          {video.window}
+        </span>
+      </div>
+      <div className="live-video-row">
+        <button
+          className={`seg-btn ${video.cameraOn ? "on" : ""}`}
+          title={video.cameraOn ? "Hide the webcam" : "Show the webcam"}
+          onClick={() => act("camera", video.cameraOn ? "off" : "on")}
+        >
+          {video.cameraOn ? <VideoCamera size={14} /> : <VideoCameraSlash size={14} />}
+        </button>
+        <select className="mic-select live-video-camera" value={video.camera ?? ""} onChange={(e) => act("camera", e.target.value)} title="Camera">
+          <option value="">Mac's default camera</option>
+          {cameras.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="live-video-row">
+        <div className="seg" role="group" aria-label="Bubble corner">
+          {[
+            ["tl", "↖"],
+            ["tr", "↗"],
+            ["bl", "↙"],
+            ["br", "↘"],
+          ].map(([v, glyph]) => (
+            <button key={v} className={`seg-btn ${video.corner === v ? "on" : ""}`} onClick={() => act("corner", v)} title={CORNERS.find((c) => c[0] === v)?.[1]}>
+              {glyph}
+            </button>
+          ))}
+        </div>
+        <div className="seg" role="group" aria-label="Bubble size">
+          {["s", "m", "l"].map((v) => (
+            <button key={v} className={`seg-btn ${video.bubble === v ? "on" : ""}`} onClick={() => act("bubble", v)} title={BUBBLES.find((b) => b[0] === v)?.[1]}>
+              {v.toUpperCase()}
+            </button>
+          ))}
+        </div>
+      </div>
     </div>
   );
 }
@@ -579,6 +691,11 @@ function CallView(props: {
           <button className="btn" onClick={again} disabled={busy}>
             <ArrowClockwise size={15} /> Transcribe{call.status === "ready" ? " again" : ""}
           </button>
+          {call.video ? (
+            <button className="btn" onClick={() => api.openVideo(call.id).catch((e) => say(String(e), "bad"))}>
+              <VideoCamera size={15} /> Video
+            </button>
+          ) : null}
           <span className="spacer" />
           <CallFolderPicker call={call} say={say} />
           <button
@@ -1449,6 +1566,139 @@ function CallFolderPicker({ call, say }: { call: Call; say: Say }) {
   );
 }
 
+/** The camera button beside Record: records video too, with the layout chosen in Settings. */
+function VideoToggle({ settings, onSaved, onSettings, say }: { settings: Settings; onSaved: () => void; onSettings: () => void; say: Say }) {
+  const on = Boolean(settings.recordVideo);
+  const flip = async () => {
+    if (!on && !settings.videoWindow) {
+      onSettings();
+      say("Choose the window to record under Video, then turn the camera on.");
+      return;
+    }
+    await api.saveSettings({ ...settings, recordVideo: !on });
+    onSaved();
+  };
+  const where = settings.videoWindow ? `${settings.videoWindow.app}: ${settings.videoWindow.title}` : "";
+  return (
+    <button
+      className={`video-toggle ${on ? "on" : ""}`}
+      onClick={flip}
+      aria-pressed={on}
+      title={on ? `Video on (${where}). Click to record audio only.` : "Also record video of a window with your webcam"}
+    >
+      <VideoCamera size={18} weight={on ? "fill" : "regular"} />
+    </button>
+  );
+}
+
+const CORNERS: [string, string][] = [
+  ["br", "Bottom right"],
+  ["bl", "Bottom left"],
+  ["tr", "Top right"],
+  ["tl", "Top left"],
+];
+const BUBBLES: [string, string][] = [
+  ["s", "Small bubble"],
+  ["m", "Medium bubble"],
+  ["l", "Large bubble"],
+];
+
+function VideoSettings({ settings, onSaved, say }: { settings: Settings; onSaved: () => void; say: Say }) {
+  const [sources, setSources] = useState<VideoSources | null>(null);
+  const [testing, setTesting] = useState(false);
+  const load = useCallback(() => {
+    api.videoSources().then(setSources).catch((e) => say(String(e), "bad"));
+  }, [say]);
+  useEffect(load, [load]);
+
+  const save = async (change: Partial<Settings>) => {
+    await api.saveSettings({ ...settings, ...change });
+    onSaved();
+  };
+  const key = (w: { bundle: string; title: string }) => `${w.bundle}\u0000${w.title}`;
+  const chosen = settings.videoWindow;
+  const windows = sources?.windows ?? [];
+  const chosenOpen = chosen ? windows.some((w) => key(w) === key(chosen)) : false;
+
+  const test = async () => {
+    setTesting(true);
+    try {
+      await api.videoTest();
+    } catch (e) {
+      say(String(e), "bad");
+    } finally {
+      setTesting(false);
+    }
+  };
+
+  return (
+    <>
+      {sources?.screen === "denied" ? (
+        <p className="field-help warn">
+          Fono may not record the screen yet. Allow it in System Settings › Privacy &amp; Security › Screen &amp; System Audio
+          Recording, then press Refresh.
+        </p>
+      ) : null}
+      <div className="field-row">
+        <select
+          className="select"
+          value={chosen ? key(chosen) : ""}
+          onChange={(e) => {
+            const w = windows.find((x) => key(x) === e.target.value);
+            if (w) save({ videoWindow: { bundle: w.bundle, app: w.app, title: w.title } });
+          }}
+        >
+          <option value="" disabled>
+            {sources ? "Choose a window" : "Looking for windows…"}
+          </option>
+          {chosen && !chosenOpen ? <option value={key(chosen)}>{`${chosen.app}: ${chosen.title} (not open now)`}</option> : null}
+          {windows.map((w) => (
+            <option key={key(w)} value={key(w)}>
+              {`${w.app}: ${w.title}`}
+            </option>
+          ))}
+        </select>
+        <button className="btn ghost icon" title="Refresh the window list" onClick={load}>
+          <ArrowClockwise size={15} />
+        </button>
+      </div>
+      <p className="field-help">
+        If that exact window is closed, Fono records the same app's largest window, so a Chrome window with a new title still works.
+      </p>
+      <div className="field-row">
+        <select className="select" value={settings.videoCamera ?? ""} onChange={(e) => save({ videoCamera: e.target.value || null })}>
+          <option value="">Mac's default camera</option>
+          {(sources?.cameras ?? []).map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+          <option value="none">No webcam</option>
+        </select>
+        <select className="select" value={settings.videoCorner ?? "br"} onChange={(e) => save({ videoCorner: e.target.value })}>
+          {CORNERS.map(([v, label]) => (
+            <option key={v} value={v}>
+              {label}
+            </option>
+          ))}
+        </select>
+        <select className="select" value={settings.videoBubble ?? "m"} onChange={(e) => save({ videoBubble: e.target.value })}>
+          {BUBBLES.map(([v, label]) => (
+            <option key={v} value={v}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="field-row">
+        <button className="btn" onClick={test} disabled={!chosen || testing}>
+          {testing ? <CircleNotch size={15} className="spin" /> : <Play size={15} />} {testing ? "Recording 5 seconds…" : "Test video"}
+        </button>
+      </div>
+    </>
+  );
+}
+
 function Toggle({ on, onChange, label, help }: { on: boolean; onChange: (v: boolean) => void; label: string; help?: string }) {
   return (
     <button className="toggle-row" role="switch" aria-checked={on} onClick={() => onChange(!on)}>
@@ -1596,6 +1846,15 @@ function SettingsPage({ overview, onSaved, say }: { overview: Overview; onSaved:
         <div className="field-label">Audio check</div>
         <p className="field-help">Plays a short chime and confirms Fono hears your Mac's sound and your microphone. Run it before an important call.</p>
         <AudioCheck />
+      </div>
+
+      <div className="field">
+        <div className="field-label">Video</div>
+        <p className="field-help">
+          With the camera button beside Record on, Fono also makes a 1080p video of one window with your webcam in a corner, and adds
+          the call's sound to it. It's saved with the call.
+        </p>
+        <VideoSettings settings={overview.settings} onSaved={onSaved} say={say} />
       </div>
 
       <div className="field">
