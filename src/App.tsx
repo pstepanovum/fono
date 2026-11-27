@@ -25,6 +25,9 @@ import {
   ClockCounterClockwise,
   VideoCamera,
   VideoCameraSlash,
+  CloudCheck,
+  CloudArrowUp,
+  CloudSlash,
 } from "@phosphor-icons/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -40,6 +43,7 @@ import {
   type Live,
   type Overview,
   type Settings,
+  type SyncStatus,
   type VideoSources,
 } from "./api";
 import { blocks, clock, duration, speakerColor, speakerName, speakersOf, toText, when } from "./transcript";
@@ -1063,6 +1067,130 @@ function McpSection({ say }: { say: Say }) {
   );
 }
 
+/** "2 minutes ago" for an ISO time. */
+function ago(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const secs = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
+  if (secs < 60) return "just now";
+  const mins = Math.round(secs / 60);
+  if (mins < 60) return `${mins} ${mins === 1 ? "minute" : "minutes"} ago`;
+  const hours = Math.round(mins / 60);
+  if (hours < 24) return `${hours} ${hours === 1 ? "hour" : "hours"} ago`;
+  const days = Math.round(hours / 24);
+  return `${days} ${days === 1 ? "day" : "days"} ago`;
+}
+
+/** Sync with iCloud: the switch, one status line, and removing the iCloud copy behind a confirm. */
+function SyncSection({ say }: { say: Say }) {
+  const [status, setStatus] = useState<SyncStatus | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [, setTick] = useState(0);
+
+  useEffect(() => {
+    api.syncStatus().then(setStatus).catch(() => {});
+    const off = on<SyncStatus>("sync-status", setStatus);
+    // Keeps "2 minutes ago" current.
+    const timer = setInterval(() => setTick((t) => t + 1), 30_000);
+    return () => {
+      off();
+      clearInterval(timer);
+    };
+  }, []);
+
+  if (!status) return null;
+
+  const toggle = async (v: boolean) => {
+    setBusy(true);
+    try {
+      setStatus(await api.setSyncEnabled(v));
+      if (v) say("Sync with iCloud is on. Your calls are being copied.");
+    } catch (e) {
+      say(String(e), "bad");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const removeCopy = async () => {
+    setBusy(true);
+    try {
+      setStatus(await api.removeIcloudCopy());
+      setConfirming(false);
+      say("Removed Fono's folder from iCloud Drive. Your calls on this Mac are untouched.");
+    } catch (e) {
+      say(String(e), "bad");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const icon =
+    status.state === "problem" ? (
+      <CloudSlash size={15} />
+    ) : status.state === "ok" && status.pending === 0 ? (
+      <CloudCheck size={15} />
+    ) : status.state === "working" ? (
+      <CircleNotch size={15} className="spin" />
+    ) : (
+      <CloudArrowUp size={15} />
+    );
+  const phone = status.otherDevices[0];
+
+  return (
+    <>
+      <Toggle on={status.enabled} onChange={(v) => !busy && toggle(v)} label="Sync with iCloud" help="Off by default. Needs iCloud Drive on this Mac." />
+      {status.enabled ? (
+        <>
+          <div className={`sync-line ${status.state}`}>
+            {icon}
+            <span>{status.line}</span>
+            {status.lastSynced && status.state !== "working" ? <span className="sync-when">· checked {ago(status.lastSynced)}</span> : null}
+          </div>
+          <p className="field-help">
+            {phone
+              ? `Last seen from ${phone.name}, ${ago(phone.lastSeen)}. ${status.calls} ${status.calls === 1 ? "call" : "calls"} in iCloud.`
+              : `${status.calls} ${status.calls === 1 ? "call" : "calls"} in iCloud. Open Fono on your iPhone and choose iCloud Drive › Fono to see them there.`}
+          </p>
+          <Toggle
+            on={status.transcribeIphone}
+            onChange={async (v) => {
+              await api.setSyncTranscribe(v);
+              setStatus({ ...status, transcribeIphone: v });
+            }}
+            label="Transcribe iPhone recordings"
+            help="When the iPhone could not transcribe a recording (no key, or offline), this Mac does it with its Deepgram key."
+          />
+        </>
+      ) : null}
+      {status.folder ? (
+        confirming ? (
+          <div className="sync-confirm">
+            <p className="field-help">
+              This deletes the Fono folder from iCloud Drive, for every device, and turns sync off. The calls on this Mac and on your
+              iPhone stay where they are.
+            </p>
+            <div className="field-row">
+              <button className="btn danger" onClick={removeCopy} disabled={busy}>
+                {busy ? <CircleNotch size={14} className="spin" /> : <Trash size={14} />} Remove from iCloud
+              </button>
+              <button className="btn ghost" onClick={() => setConfirming(false)} disabled={busy}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="folder-actions">
+            <button className="link danger-link" onClick={() => setConfirming(true)}>
+              Remove Fono's copy from iCloud
+            </button>
+          </div>
+        )
+      ) : null}
+    </>
+  );
+}
+
 /** Plays the call. The mono listening copy is fetched on the first press; the waveform shows who
  * spoke when (your channel green, theirs gold) and is the seek bar. */
 function Player(props: {
@@ -1911,6 +2039,15 @@ function SettingsPage({ overview, onSaved, say }: { overview: Overview; onSaved:
           label="Open Fono when you log in"
           help="It waits in the menu bar, ready for ⌥⌘R, without opening a window."
         />
+      </div>
+
+      <div className="field">
+        <div className="field-label">iCloud</div>
+        <p className="field-help">
+          Keeps your calls on your iPhone too: transcripts, titles, folders, pins and the audio, through a Fono folder in iCloud Drive.
+          Calls you record on the iPhone show up here. The original audio stays on this Mac; iCloud gets a smaller listening copy.
+        </p>
+        <SyncSection say={say} />
       </div>
 
       <div className="field">

@@ -1799,3 +1799,29 @@ a:hover {
   background: var(--accent-soft);
   color: var(--accent);
 }
+
+/* Sync with iCloud: one plain status line under the switch. */
+.sync-line {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 10px;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.sync-line.ok svg {
+  color: var(--accent);
+}
+
+.sync-line.problem {
+  color: var(--rec);
+}
+
+.sync-when {
+  color: var(--faint);
+}
+
+.sync-confirm {
+  margin-top: 10px;
+}

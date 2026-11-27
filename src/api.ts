@@ -37,6 +37,22 @@ export type Settings = {
   videoCamera?: string | null;
   videoCorner?: string | null;
   videoBubble?: string | null;
+  syncEnabled?: boolean;
+  syncDevice?: string | null;
+  syncTranscribeIphone?: boolean;
+};
+
+export type SyncStatus = {
+  enabled: boolean;
+  state: "off" | "working" | "ok" | "waiting" | "problem";
+  line: string;
+  lastSynced?: string | null;
+  pending: number;
+  calls: number;
+  device?: string | null;
+  folder?: string | null;
+  otherDevices: { device: string; name: string; lastSeen: string }[];
+  transcribeIphone: boolean;
 };
 
 export type VideoSources = {
@@ -108,6 +124,11 @@ export const api = {
   previewLevel: () => invoke<{ name: string; level: number } | null>("mic_preview_level"),
   previewStop: () => invoke<void>("mic_preview_stop"),
   mcpStatus: () => invoke<McpStatus>("mcp_status"),
+  syncStatus: () => invoke<SyncStatus>("sync_status"),
+  setSyncEnabled: (enabled: boolean) => invoke<SyncStatus>("set_sync_enabled", { enabled }),
+  setSyncTranscribe: (enabled: boolean) => invoke<void>("set_sync_transcribe", { enabled }),
+  removeIcloudCopy: () => invoke<SyncStatus>("remove_icloud_copy"),
+  syncNow: () => invoke<void>("sync_now"),
   folders: () => invoke<string[]>("list_folders"),
   addFolder: (name: string) => invoke<string>("add_folder", { name }),
   renameFolder: (old: string, next: string) => invoke<void>("rename_folder", { old, new: next }),
