@@ -58,7 +58,13 @@ pub fn finish(call_id: &str, source: &Path) -> Result<()> {
 }
 
 fn convert(call_id: &str, source: &Path) -> Result<f64> {
-    let dir = store::folder(call_id)?;
+    decode_to_call_flac(source, &store::folder(call_id)?)
+}
+
+/// Decodes any audio file into `dir/audio.flac` the way a call stores it, everything on the "them"
+/// channel and the "you" channel silent. Returns the length in seconds. Shared by import and by
+/// adopting a call recorded on the iPhone.
+pub fn decode_to_call_flac(source: &Path, dir: &Path) -> Result<f64> {
     let decoded = dir.join("import.partial.wav");
 
     // macOS decodes most audio and the sound of mp4/mov itself; ffmpeg covers the rest (mkv, webm).
