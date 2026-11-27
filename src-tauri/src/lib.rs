@@ -741,6 +741,28 @@ pub fn repair_cli(id: &str, factor: f64) {
     println!("{json}");
 }
 
+/// `Fono --sync [on|off|pass|status]`: one sync pass with no window, for testing against
+/// `FONO_HOME` and `FONO_MIRROR` while the installed Fono keeps running. `on` and `off` switch
+/// sync first. Prints the status and what the pass did; it does not transcribe.
+pub fn sync_cli(action: &str) {
+    let report = (|| -> anyhow::Result<serde_json::Value> {
+        match action {
+            "on" => drop(sync::set_enabled(true)?),
+            "off" => drop(sync::set_enabled(false)?),
+            "status" => return Ok(serde_json::to_value(sync::status())?),
+            _ => {}
+        }
+        let outcome = sync::pass(&|_| {})?;
+        Ok(serde_json::json!({
+            "status": sync::status(),
+            "changed": outcome.changed,
+            "transcribe": outcome.transcribe,
+        }))
+    })()
+    .unwrap_or_else(|e| serde_json::json!({ "error": format!("{e:#}") }));
+    println!("{}", serde_json::to_string_pretty(&report).unwrap_or_default());
+}
+
 pub fn transcribe_cli(target: &str) {
     let report = (|| -> anyhow::Result<serde_json::Value> {
         let id = if target == "latest" {

@@ -135,6 +135,10 @@ pub fn root() -> Result<PathBuf> {
 
 /// Moves calls saved by the first version (in ~/Documents/Fono) to the new folder.
 pub fn migrate_from_documents() -> Result<()> {
+    // A scratch home must never pull the real ~/Documents/Fono into it.
+    if std::env::var_os("FONO_HOME").is_some_and(|h| !h.is_empty()) {
+        return Ok(());
+    }
     let Some(old) = dirs::document_dir().map(|d| d.join("Fono")) else { return Ok(()) };
     if !old.is_dir() {
         return Ok(());
