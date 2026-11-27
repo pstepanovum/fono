@@ -7,6 +7,7 @@ mod transcribe;
 mod video;
 pub mod mcp;
 mod store;
+mod sync_merge;
 mod systap;
 
 use std::path::PathBuf;

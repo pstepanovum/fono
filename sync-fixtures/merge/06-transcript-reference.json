@@ -1,0 +1,44 @@
+{
+  "description": "A newer transcript from the iPhone wins as a reference; the file itself is fetched by sha256.",
+  "local": {
+    "transcript": {
+      "value": {
+        "by": "mac-aaaaaa",
+        "sha256": "aaa",
+        "utterances": 10
+      },
+      "stamp": {
+        "at": "2026-11-20T10:00:00.000Z",
+        "by": "mac-aaaaaa"
+      }
+    }
+  },
+  "remotes": [
+    {
+      "transcript": {
+        "value": {
+          "by": "iphone-bbbbbb",
+          "sha256": "bbb",
+          "utterances": 12
+        },
+        "stamp": {
+          "at": "2026-11-20T10:05:00.000Z",
+          "by": "iphone-bbbbbb"
+        }
+      }
+    }
+  ],
+  "expected": {
+    "transcript": {
+      "value": {
+        "by": "iphone-bbbbbb",
+        "sha256": "bbb",
+        "utterances": 12
+      },
+      "stamp": {
+        "at": "2026-11-20T10:05:00.000Z",
+        "by": "iphone-bbbbbb"
+      }
+    }
+  }
+}

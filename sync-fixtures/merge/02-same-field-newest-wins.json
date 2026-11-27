@@ -1,0 +1,32 @@
+{
+  "description": "Both rename the call: the later stamp wins.",
+  "local": {
+    "title": {
+      "value": "From Mac",
+      "stamp": {
+        "at": "2026-11-20T10:05:00.000Z",
+        "by": "mac-aaaaaa"
+      }
+    }
+  },
+  "remotes": [
+    {
+      "title": {
+        "value": "From iPhone",
+        "stamp": {
+          "at": "2026-11-20T10:06:00.000Z",
+          "by": "iphone-bbbbbb"
+        }
+      }
+    }
+  ],
+  "expected": {
+    "title": {
+      "value": "From iPhone",
+      "stamp": {
+        "at": "2026-11-20T10:06:00.000Z",
+        "by": "iphone-bbbbbb"
+      }
+    }
+  }
+}

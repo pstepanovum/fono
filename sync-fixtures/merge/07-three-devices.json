@@ -1,0 +1,55 @@
+{
+  "description": "Fields only some devices have are taken from whoever has the newest.",
+  "local": {
+    "title": {
+      "value": "A",
+      "stamp": {
+        "at": "2026-11-20T10:00:00.000Z",
+        "by": "mac-aaaaaa"
+      }
+    }
+  },
+  "remotes": [
+    {
+      "title": {
+        "value": "B",
+        "stamp": {
+          "at": "2026-11-20T10:05:00.000Z",
+          "by": "iphone-bbbbbb"
+        }
+      },
+      "speakers.1:1": {
+        "value": "Lee",
+        "stamp": {
+          "at": "2026-11-20T10:00:00.000Z",
+          "by": "iphone-bbbbbb"
+        }
+      }
+    },
+    {
+      "title": {
+        "value": "C",
+        "stamp": {
+          "at": "2026-11-20T10:06:00.000Z",
+          "by": "iphone-cccccc"
+        }
+      }
+    }
+  ],
+  "expected": {
+    "title": {
+      "value": "C",
+      "stamp": {
+        "at": "2026-11-20T10:06:00.000Z",
+        "by": "iphone-cccccc"
+      }
+    },
+    "speakers.1:1": {
+      "value": "Lee",
+      "stamp": {
+        "at": "2026-11-20T10:00:00.000Z",
+        "by": "iphone-bbbbbb"
+      }
+    }
+  }
+}
