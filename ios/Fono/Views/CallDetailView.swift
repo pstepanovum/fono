@@ -247,7 +247,7 @@ struct CallDetailView: View {
             Button(role: .destructive) {
                 confirmDelete = true
             } label: {
-                Label { Text("Delete") } icon: { Image("Icons/trash") }
+                Label { Text("Delete") } icon: { Image.destructive("Icons/trash") }
             }
         } label: {
             Icon("dots-three-bold", size: 22)

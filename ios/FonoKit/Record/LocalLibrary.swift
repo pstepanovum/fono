@@ -104,6 +104,8 @@ public final class LocalLibrary: @unchecked Sendable {
 
     public func folder(_ id: String) -> URL { root.appendingPathComponent(id, isDirectory: true) }
     public func audioURL(_ id: String) -> URL { folder(id).appendingPathComponent("audio.m4a") }
+    /// Where the recorder writes while recording (see `CaptureFile`); gone once `audio.m4a` is made.
+    public func captureURL(_ id: String) -> URL { folder(id).appendingPathComponent("audio.caf") }
     public func waveformURL(_ id: String) -> URL { folder(id).appendingPathComponent("waveform.json") }
     private func recordURL(_ id: String) -> URL { folder(id).appendingPathComponent("call.json") }
 

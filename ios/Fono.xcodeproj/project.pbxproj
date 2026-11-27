@@ -13,12 +13,14 @@
 		0A090BB46A268C5CCAA02476 /* FonoKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = E3E6FB73C2D7E5E42199496C /* FonoKit.framework */; };
 		0A9C506E98C8B488B75B0038 /* Recorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A37E7136DCE573929532FBC /* Recorder.swift */; };
 		111DE0FC7A18B583A1EDDAFE /* OFL-unbounded.txt in Resources */ = {isa = PBXBuildFile; fileRef = BEE1312A1D67E847333943A8 /* OFL-unbounded.txt */; };
+		17C01351C7AF7AA97E409E78 /* CaptureFileTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0706C07AAA1A61506B085D86 /* CaptureFileTests.swift */; };
 		19B2DD1BAB9D32C08AE699C9 /* CoordinatedFiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0FF102035EFCF0A087CFCC7 /* CoordinatedFiles.swift */; };
 		226BE9EA7225B020DF899105 /* RecordingShared.swift in Sources */ = {isa = PBXBuildFile; fileRef = EDCB32412B772EB230F152C9 /* RecordingShared.swift */; };
 		244AA4E36796D5A56DE424F8 /* RecordingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B07220835FAEABE276F1CE6 /* RecordingTests.swift */; };
 		2488375937A582AD77A1E8FC /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3DD4D784AD41589999448371 /* AppModel.swift */; };
 		34830B3D49C3C608BA4E3834 /* FonoKit.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = E3E6FB73C2D7E5E42199496C /* FonoKit.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		34DCC5670AC2947FE6A538BA /* SpeakerSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3ED375CDAC5D3FA4C14A686F /* SpeakerSheet.swift */; };
+		3B3F9EFBE755C11F1E94BA95 /* CaptureFile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A9229F6E2EA974197242B98 /* CaptureFile.swift */; };
 		407534BA5406EA5DD5F7F716 /* Search.swift in Sources */ = {isa = PBXBuildFile; fileRef = F305EA59BCD3A93A080DD4EC /* Search.swift */; };
 		46C3D35C56C7A56AA1138532 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 822D14F87F6CF46D8232BF75 /* Theme.swift */; };
 		623D69CDA116BCBBEF811AF2 /* BricolageGrotesque-Variable.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 7C099962C006EF2BDE05169E /* BricolageGrotesque-Variable.ttf */; };
@@ -138,6 +140,7 @@
 
 /* Begin PBXFileReference section */
 		06481128A5D6A5F2BA55B107 /* OFL-jetbrainsmono.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "OFL-jetbrainsmono.txt"; sourceTree = "<group>"; };
+		0706C07AAA1A61506B085D86 /* CaptureFileTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureFileTests.swift; sourceTree = "<group>"; };
 		13E8AB14E51BB61857F74E4F /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		13F6EEB72367E467B2D5545A /* CallsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallsView.swift; sourceTree = "<group>"; };
 		1585104B902647531BF485B4 /* SearchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchView.swift; sourceTree = "<group>"; };
@@ -158,6 +161,7 @@
 		45CCB0833B09F1F35A734CAC /* TranscriptFormat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranscriptFormat.swift; sourceTree = "<group>"; };
 		48607029F46537DD10E95E9B /* JetBrainsMono-Variable.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "JetBrainsMono-Variable.ttf"; sourceTree = "<group>"; };
 		4A37E7136DCE573929532FBC /* Recorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Recorder.swift; sourceTree = "<group>"; };
+		4A9229F6E2EA974197242B98 /* CaptureFile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureFile.swift; sourceTree = "<group>"; };
 		50616AB7E00B39E1C6461A1A /* FonoWidgets.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = FonoWidgets.entitlements; sourceTree = "<group>"; };
 		599AEF8BA9F4A89AF39A8A31 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		5F09A8D595E3086E2366AB90 /* FonoKitTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = FonoKitTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -255,6 +259,7 @@
 		19D9835EA000E758B145F4B2 /* Record */ = {
 			isa = PBXGroup;
 			children = (
+				4A9229F6E2EA974197242B98 /* CaptureFile.swift */,
 				4238D0976508097BF3F00025 /* LocalLibrary.swift */,
 				BA3A7DEDC8E545D1EC516871 /* WaveformBuilder.swift */,
 			);
@@ -374,6 +379,7 @@
 		DA668EFE3839321C3368A267 /* FonoKitTests */ = {
 			isa = PBXGroup;
 			children = (
+				0706C07AAA1A61506B085D86 /* CaptureFileTests.swift */,
 				A120E8FDA0FCA6FD4993F867 /* MergeTests.swift */,
 				7F1EB6B2F049DF1C1834F206 /* MirrorStoreTests.swift */,
 				7B07220835FAEABE276F1CE6 /* RecordingTests.swift */,
@@ -593,6 +599,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				17C01351C7AF7AA97E409E78 /* CaptureFileTests.swift in Sources */,
 				8D13757654931D7012F831B9 /* MergeTests.swift in Sources */,
 				F93B26A848848AC56D89C47B /* MirrorStoreTests.swift in Sources */,
 				244AA4E36796D5A56DE424F8 /* RecordingTests.swift in Sources */,
@@ -606,6 +613,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				C3FAFB480E0B62CEBABAE44A /* CallRecord.swift in Sources */,
+				3B3F9EFBE755C11F1E94BA95 /* CaptureFile.swift in Sources */,
 				19B2DD1BAB9D32C08AE699C9 /* CoordinatedFiles.swift in Sources */,
 				EDCF8F607F090313F7019AAF /* DeepgramClient.swift in Sources */,
 				E7F0310D37FE8AA032311108 /* DeviceID.swift in Sources */,

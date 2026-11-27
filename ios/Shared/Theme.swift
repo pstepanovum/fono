@@ -21,8 +21,12 @@ enum Palette {
     static let rec = dynamic(light: 0xE2402F, dark: 0xFF5B49)
     static let warn = dynamic(light: 0xA67A06, dark: 0xE9B949)
 
-    /// Speaker colours, the Mac's palette (src/transcript.ts).
-    static let speakers: [Color] = [0xE9B949, 0x5AA9E6, 0xE3735E, 0xB48EF0, 0x4FC1B6, 0xD98ACB].map { Color(hex: $0) }
+    /// Speaker colours: the Mac's palette (src/transcript.ts) in dark mode, and the same hues
+    /// darkened in light mode, where the Mac's amber and blue names fall under 2:1 on the soft white.
+    static let speakers: [Color] = zip(
+        [0x9A6F00, 0x2D74B3, 0xBF4A35, 0x7D52C4, 0x1F7F76, 0xA84C96] as [UInt32],
+        [0xE9B949, 0x5AA9E6, 0xE3735E, 0xB48EF0, 0x4FC1B6, 0xD98ACB] as [UInt32]
+    ).map { dynamic(light: $0.0, dark: $0.1) }
 
     static func speaker(_ key: String) -> Color {
         guard let index = TranscriptFormat.colorIndex(key, paletteCount: speakers.count) else { return accent }

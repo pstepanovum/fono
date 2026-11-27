@@ -28,17 +28,9 @@ struct CallRow: View {
                         .accessibilityLabel("Pinned")
                 }
             }
-            HStack(spacing: 6) {
-                Text(meta)
-                    .font(FonoFont.mono(12, relativeTo: .caption1))
-                    .foregroundStyle(Palette.muted)
-                    .lineLimit(1)
-                if let note = statusNote {
-                    Text(note)
-                        .font(FonoFont.body(12.5, weight: 500, relativeTo: .caption1))
-                        .foregroundStyle(call.record.status == .failed ? Palette.rec : Palette.warn)
-                }
-            }
+            // One Text, so the status note wraps with the line at large text sizes instead of clipping it.
+            metaLine
+                .lineLimit(3)
             if let snippet {
                 Text(snippet)
                     .font(FonoFont.body(14, relativeTo: .subheadline))
@@ -50,6 +42,18 @@ struct CallRow: View {
         .padding(.vertical, 6)
         .accessibilityElement(children: .combine)
         .accessibilityValue(call.record.pinned ? "Pinned" : "")
+    }
+
+    private var metaLine: Text {
+        let line = Text(meta)
+            .font(FonoFont.mono(12, relativeTo: .caption1))
+            .foregroundStyle(Palette.muted)
+        guard let note = statusNote else { return line }
+        let dot = Text(" · ").font(FonoFont.mono(12, relativeTo: .caption1)).foregroundStyle(Palette.muted)
+        let status = Text(note)
+            .font(FonoFont.body(12.5, weight: 500, relativeTo: .caption1))
+            .foregroundStyle(call.record.status == .failed ? Palette.rec : Palette.warn)
+        return Text("\(line)\(dot)\(status)")
     }
 
     private var meta: String {
@@ -114,7 +118,7 @@ struct CallActions: ViewModifier {
                 Button(role: .destructive) {
                     confirmDelete = true
                 } label: {
-                    Label { Text("Delete") } icon: { Image("Icons/trash") }
+                    Label { Text("Delete") } icon: { Image.destructive("Icons/trash") }
                 }
             }
             .renameAlert(isPresented: $renaming, title: $newTitle) { model.rename(call.id, to: $0) }
@@ -289,5 +293,14 @@ struct SectionTitle: View {
             .font(FonoFont.body(13.5, weight: 600, relativeTo: .footnote))
             .foregroundStyle(Palette.muted)
             .textCase(nil)
+    }
+}
+
+extension Image {
+    /// A menu icon drawn in the record red: menus tint template images with the app's green
+    /// accent, even in a destructive item whose label they turn red.
+    static func destructive(_ name: String) -> Image {
+        guard let image = UIImage(named: name) else { return Image(name) }
+        return Image(uiImage: image.withTintColor(UIColor(Palette.rec), renderingMode: .alwaysOriginal))
     }
 }

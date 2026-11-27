@@ -133,9 +133,10 @@ struct RecordingView: View {
 
     private var controls: some View {
         HStack(alignment: .center) {
+            // Equal side columns keep Stop centred whatever the labels' widths.
             RoundControl(icon: "trash", label: "Discard", size: 56) { confirmDiscard = true }
                 .disabled(!recorder.isActive)
-            Spacer()
+                .frame(maxWidth: .infinity)
             Button {
                 Task {
                     await model.stopRecording()
@@ -152,15 +153,14 @@ struct RecordingView: View {
             .buttonStyle(PressScale())
             .disabled(!recorder.isActive)
             .accessibilityLabel("Stop and save")
-            Spacer()
             RoundControl(icon: recorder.phase == .paused ? "microphone" : "pause-fill",
                          label: recorder.phase == .paused ? "Resume" : "Pause", size: 56) {
                 Haptics.selection()
                 recorder.togglePause()
             }
             .disabled(!recorder.isActive)
+            .frame(maxWidth: .infinity)
         }
-        .padding(.horizontal, 8)
     }
 
     private func failed(_ message: String) -> some View {

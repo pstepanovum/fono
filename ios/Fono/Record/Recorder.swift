@@ -50,12 +50,16 @@ final class Recorder: NSObject {
     /// Called when a recording has been saved and is ready to publish.
     var onSaved: ((LocalCall) -> Void)?
 
+    /// 16-bit PCM in CAF while recording: unlike AAC (whose packet table is only written when the
+    /// file is closed), it stays readable up to the last sample if the app is killed. `CaptureFile`
+    /// encodes it to the AAC `audio.m4a` that syncs when the recording ends.
     static let settings: [String: Any] = [
-        AVFormatIDKey: kAudioFormatMPEG4AAC,
-        AVSampleRateKey: 24_000,
+        AVFormatIDKey: kAudioFormatLinearPCM,
+        AVSampleRateKey: CaptureFile.sampleRate,
         AVNumberOfChannelsKey: 1,
-        AVEncoderBitRateKey: 48_000,
-        AVEncoderAudioQualityKey: AVAudioQuality.high.rawValue,
+        AVLinearPCMBitDepthKey: 16,
+        AVLinearPCMIsFloatKey: false,
+        AVLinearPCMIsBigEndianKey: false,
     ]
 
     // MARK: Permission
@@ -109,7 +113,7 @@ final class Recorder: NSObject {
         let recorder: AVAudioRecorder
         do {
             call = try library.create(takenElsewhere: takenInMirror)
-            recorder = try AVAudioRecorder(url: library.audioURL(call.id), settings: Self.settings)
+            recorder = try AVAudioRecorder(url: library.captureURL(call.id), settings: Self.settings)
         } catch {
             try? session.setActive(false, options: .notifyOthersOnDeactivation)
             throw StartError.failed(error.localizedDescription)
@@ -187,8 +191,11 @@ final class Recorder: NSObject {
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
 
         let audio = library.audioURL(call.id)
+        let capture = library.captureURL(call.id)
         let waveURL = library.waveformURL(call.id)
         let measured: (Double, Waveform?) = await Task.detached(priority: .userInitiated) {
+            // If repackaging fails the capture stays, and the next launch tries again.
+            try? CaptureFile.finish(capture, into: audio)
             let secs = WaveformBuilder.duration(audio)
             let wave = try? WaveformBuilder.fromFile(audio)
             if let wave, let data = try? JSONEncoder().encode(wave) { try? data.write(to: waveURL, options: .atomic) }

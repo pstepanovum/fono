@@ -95,7 +95,7 @@ final class AppModel {
     /// Where the library is, in words.
     var locationName: String {
         guard let location else { return "Not chosen" }
-        if let path = location.path { return path }
+        if let path = location.path { return (path as NSString).lastPathComponent }
         let picked = access?.picked.lastPathComponent
         let base = (picked == nil || picked == "com~apple~CloudDocs") ? "iCloud Drive" : picked!
         return location.subpath.isEmpty ? base : "\(base) › \(location.subpath)"
@@ -251,9 +251,16 @@ final class AppModel {
 
     /// Called at launch: a recording left in the `recording` stage by an app that was closed is
     /// saved if its audio can be read, or removed with a notice if not.
-    func recoverInterruptedRecordings(activeID: String?) {
+    func recoverInterruptedRecordings(activeID: String?) async {
         for call in local.all() where (call.stage == .recording && call.id != activeID) || call.stage == .lost {
+            // Runs after launch, so a recording started meanwhile is not an interrupted one.
+            if call.id == Recorder.shared.call?.id { continue }
             let audio = local.audioURL(call.id)
+            let capture = local.captureURL(call.id)
+            if FileManager.default.fileExists(atPath: capture.path) {
+                // A cut-off capture is readable up to its last packet; finish it into audio.m4a.
+                await Task.detached(priority: .userInitiated) { try? CaptureFile.finish(capture, into: audio) }.value
+            }
             let secs = WaveformBuilder.duration(audio)
             if secs > 0.5 {
                 local.update(call.id) {

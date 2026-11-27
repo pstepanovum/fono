@@ -25,7 +25,10 @@ struct FonoApp: App {
             case .stop: await model.stopRecording()
             }
         }
-        model.recoverInterruptedRecordings(activeID: nil)
+        Task {
+            await model.recoverInterruptedRecordings(activeID: nil)
+            model.processOutbox()
+        }
     }
 
     var body: some Scene {
