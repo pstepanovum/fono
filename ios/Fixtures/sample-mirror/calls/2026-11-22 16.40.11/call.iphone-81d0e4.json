@@ -1,0 +1,38 @@
+{
+  "audioBytes": null,
+  "audioOwner": "mac-3f9a2c",
+  "createdAt": "2026-11-22T16:40:11.004211-05:00",
+  "durationSecs": 16.0,
+  "folder": "Business",
+  "hasAudio": false,
+  "hasVideo": false,
+  "id": "2026-11-22 16.40.11",
+  "origin": "mac-3f9a2c",
+  "pinned": false,
+  "speakers": {},
+  "stamps": {
+    "folder": {
+      "at": "2026-11-22T22:00:00.000Z",
+      "by": "mac-3f9a2c"
+    },
+    "pinned": {
+      "at": "2026-11-22T22:00:00.000Z",
+      "by": "mac-3f9a2c"
+    },
+    "title": {
+      "at": "2026-11-23T08:30:00.000Z",
+      "by": "iphone-81d0e4"
+    },
+    "transcript": {
+      "at": "2026-11-22T22:01:00.000Z",
+      "by": "mac-3f9a2c"
+    }
+  },
+  "status": "ready",
+  "title": "Weekly planning",
+  "transcript": {
+    "by": "mac-3f9a2c",
+    "sha256": "a788387869c753d2d43d746a5a63aeae591215b4ea2e4c87c7f4697e322c4547",
+    "utterances": 3
+  }
+}

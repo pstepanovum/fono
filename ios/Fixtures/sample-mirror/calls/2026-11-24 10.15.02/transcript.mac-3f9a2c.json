@@ -1,0 +1,44 @@
+[
+  {
+    "channel": 0,
+    "end": 6.1,
+    "speaker": 0,
+    "start": 0.4,
+    "text": "Thanks for making time. I wanted to walk through the pilot pricing before Friday."
+  },
+  {
+    "channel": 1,
+    "end": 12.0,
+    "speaker": 0,
+    "start": 6.5,
+    "text": "Of course. We looked at the proposal and the monthly number works for us."
+  },
+  {
+    "channel": 1,
+    "end": 18.9,
+    "speaker": 0,
+    "start": 12.2,
+    "text": "The open question is onboarding. Who runs the first two weeks?"
+  },
+  {
+    "channel": 0,
+    "end": 27.0,
+    "speaker": 0,
+    "start": 19.3,
+    "text": "We do. Two sessions a week, and a shared channel for anything urgent."
+  },
+  {
+    "channel": 1,
+    "end": 33.5,
+    "speaker": 1,
+    "start": 27.4,
+    "text": "Can we get the security questionnaire back by Wednesday?"
+  },
+  {
+    "channel": 0,
+    "end": 38.0,
+    "speaker": 0,
+    "start": 33.8,
+    "text": "Yes, I will send it Tuesday night."
+  }
+]

@@ -1,0 +1,23 @@
+[
+  {
+    "channel": 0,
+    "end": 5.0,
+    "speaker": 0,
+    "start": 0.0,
+    "text": "Let's do the weekly planning. Three things on the list."
+  },
+  {
+    "channel": 0,
+    "end": 11.0,
+    "speaker": 1,
+    "start": 5.2,
+    "text": "First the release, then the budget review, then hiring."
+  },
+  {
+    "channel": 0,
+    "end": 16.0,
+    "speaker": 0,
+    "start": 11.5,
+    "text": "Release first. The build is on TestFlight since Monday."
+  }
+]

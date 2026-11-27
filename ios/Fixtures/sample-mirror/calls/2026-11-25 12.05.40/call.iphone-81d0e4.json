@@ -1,0 +1,44 @@
+{
+  "audioBytes": 52000,
+  "audioOwner": "iphone-81d0e4",
+  "createdAt": "2026-11-25T12:05:40.511Z",
+  "durationSecs": 13.0,
+  "folder": null,
+  "hasAudio": true,
+  "hasVideo": false,
+  "id": "2026-11-25 12.05.40",
+  "origin": "iphone-81d0e4",
+  "pinned": false,
+  "speakers": {
+    "1:1": "Sam"
+  },
+  "stamps": {
+    "folder": {
+      "at": "2026-11-25T17:06:00.000Z",
+      "by": "iphone-81d0e4"
+    },
+    "pinned": {
+      "at": "2026-11-25T17:06:00.000Z",
+      "by": "iphone-81d0e4"
+    },
+    "speakers.1:1": {
+      "at": "2026-11-25T17:10:00.000Z",
+      "by": "iphone-81d0e4"
+    },
+    "title": {
+      "at": "2026-11-25T17:06:00.000Z",
+      "by": "iphone-81d0e4"
+    },
+    "transcript": {
+      "at": "2026-11-25T17:07:00.000Z",
+      "by": "iphone-81d0e4"
+    }
+  },
+  "status": "ready",
+  "title": "Coffee with Sam",
+  "transcript": {
+    "by": "iphone-81d0e4",
+    "sha256": "1aa63c1529bb304194562ab5c72be8a54a4b88ca94bcf7cc74d0d06c87fcbead",
+    "utterances": 3
+  }
+}

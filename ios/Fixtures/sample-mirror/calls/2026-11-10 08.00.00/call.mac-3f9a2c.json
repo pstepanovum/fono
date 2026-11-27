@@ -1,0 +1,22 @@
+{
+  "audioBytes": null,
+  "audioOwner": "mac-3f9a2c",
+  "createdAt": "2026-11-10T08:00:00.000000-05:00",
+  "durationSecs": 60.0,
+  "folder": null,
+  "hasAudio": false,
+  "hasVideo": false,
+  "id": "2026-11-10 08.00.00",
+  "origin": "mac-3f9a2c",
+  "pinned": false,
+  "speakers": {},
+  "stamps": {
+    "title": {
+      "at": "2026-11-10T13:01:00.000Z",
+      "by": "mac-3f9a2c"
+    }
+  },
+  "status": "ready",
+  "title": "Old test call",
+  "transcript": null
+}
