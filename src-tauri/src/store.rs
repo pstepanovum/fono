@@ -282,8 +282,26 @@ pub fn delete_api_key() -> Result<()> {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Tests give each thread its own home (two homes in one test simulate two devices).
+    pub static TEST_HOME: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
 /// Where settings live; the same folder Tauri uses for the app, so the MCP server reads the same name and language.
+/// `FONO_HOME` moves it (and so the call library) to a scratch folder for testing; tests never use
+/// the real library even without it.
 pub fn config_dir() -> PathBuf {
+    #[cfg(test)]
+    if let Some(home) = TEST_HOME.with(|h| h.borrow().clone()) {
+        return home;
+    }
+    if let Some(home) = std::env::var_os("FONO_HOME").filter(|h| !h.is_empty()) {
+        return PathBuf::from(home);
+    }
+    if cfg!(test) {
+        return std::env::temp_dir().join(format!("fono-test-home-{}", std::process::id()));
+    }
     dirs::config_dir().unwrap_or_else(std::env::temp_dir).join("dev.pstepanov.fono")
 }
 
