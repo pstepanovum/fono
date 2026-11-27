@@ -8,12 +8,20 @@
 
 /* Begin PBXBuildFile section */
 		028D340F7D999BBE231CA023 /* AudioController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45283B8B9F4181A9E7DF3501 /* AudioController.swift */; };
+		05F99DB29BF57915023283C4 /* OFL-bricolagegrotesque.txt in Resources */ = {isa = PBXBuildFile; fileRef = 3F9B8985CF1532F3FBB749C4 /* OFL-bricolagegrotesque.txt */; };
+		086A8177AF1D980C6A85F259 /* OFL-jetbrainsmono.txt in Resources */ = {isa = PBXBuildFile; fileRef = 06481128A5D6A5F2BA55B107 /* OFL-jetbrainsmono.txt */; };
 		0A090BB46A268C5CCAA02476 /* FonoKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = E3E6FB73C2D7E5E42199496C /* FonoKit.framework */; };
+		0A9C506E98C8B488B75B0038 /* Recorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A37E7136DCE573929532FBC /* Recorder.swift */; };
+		111DE0FC7A18B583A1EDDAFE /* OFL-unbounded.txt in Resources */ = {isa = PBXBuildFile; fileRef = BEE1312A1D67E847333943A8 /* OFL-unbounded.txt */; };
 		19B2DD1BAB9D32C08AE699C9 /* CoordinatedFiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0FF102035EFCF0A087CFCC7 /* CoordinatedFiles.swift */; };
+		226BE9EA7225B020DF899105 /* RecordingShared.swift in Sources */ = {isa = PBXBuildFile; fileRef = EDCB32412B772EB230F152C9 /* RecordingShared.swift */; };
+		244AA4E36796D5A56DE424F8 /* RecordingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B07220835FAEABE276F1CE6 /* RecordingTests.swift */; };
 		2488375937A582AD77A1E8FC /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3DD4D784AD41589999448371 /* AppModel.swift */; };
-		2AD8579B7B0D3651BDEAED32 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = E30C61DAF7E8441CACDA8D4F /* Theme.swift */; };
 		34830B3D49C3C608BA4E3834 /* FonoKit.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = E3E6FB73C2D7E5E42199496C /* FonoKit.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		34DCC5670AC2947FE6A538BA /* SpeakerSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3ED375CDAC5D3FA4C14A686F /* SpeakerSheet.swift */; };
 		407534BA5406EA5DD5F7F716 /* Search.swift in Sources */ = {isa = PBXBuildFile; fileRef = F305EA59BCD3A93A080DD4EC /* Search.swift */; };
+		46C3D35C56C7A56AA1138532 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 822D14F87F6CF46D8232BF75 /* Theme.swift */; };
+		623D69CDA116BCBBEF811AF2 /* BricolageGrotesque-Variable.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 7C099962C006EF2BDE05169E /* BricolageGrotesque-Variable.ttf */; };
 		653208608BE9BC133B83328C /* WelcomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F0E7E1CC709DAEB12C0A243 /* WelcomeView.swift */; };
 		67EB267EECC4C29209614693 /* OFL-bricolagegrotesque.txt in Resources */ = {isa = PBXBuildFile; fileRef = 3F9B8985CF1532F3FBB749C4 /* OFL-bricolagegrotesque.txt */; };
 		694DC2C990297CAD250ACE42 /* OFL-unbounded.txt in Resources */ = {isa = PBXBuildFile; fileRef = BEE1312A1D67E847333943A8 /* OFL-unbounded.txt */; };
@@ -24,31 +32,59 @@
 		7536429E1AA2053B66210DA7 /* TestSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B6CEC3251DC5F4F264F3841 /* TestSupport.swift */; };
 		7832B90C256A575221171300 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE125F81E08A702FCFBDEAE3 /* SettingsView.swift */; };
 		7D4C861624E87A23AC9BE706 /* BricolageGrotesque-Variable.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 7C099962C006EF2BDE05169E /* BricolageGrotesque-Variable.ttf */; };
+		81CCEECCD93816CC67138680 /* RecordingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E3ED637C8B02294B52288F1 /* RecordingView.swift */; };
 		81FC4DE1D9CF53294055B215 /* JetBrainsMono-Variable.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 48607029F46537DD10E95E9B /* JetBrainsMono-Variable.ttf */; };
+		858C95587A5AB31A3B2873BC /* FonoWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 824DA6B2F4FF7EA7EF1AC473 /* FonoWidgets.swift */; };
 		861AE4B9407DDADCAA202348 /* LibrarySnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E6DCE901687804D2B3B8F95 /* LibrarySnapshot.swift */; };
 		89825A4876CFF1B05B0E92D9 /* FonoKit.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = E3E6FB73C2D7E5E42199496C /* FonoKit.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		8D13757654931D7012F831B9 /* MergeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A120E8FDA0FCA6FD4993F867 /* MergeTests.swift */; };
+		90050FF7DD0B09C500F0B207 /* RecordingShared.swift in Sources */ = {isa = PBXBuildFile; fileRef = EDCB32412B772EB230F152C9 /* RecordingShared.swift */; };
+		9926ECECB217672DFCC0FB7D /* MirrorStore+Writes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2DD54FACF2E909309BF3F660 /* MirrorStore+Writes.swift */; };
 		9BF2EC97BAEA1068C4C833FE /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85F81C584462575FD816D7DD /* Components.swift */; };
 		9E39CE4A3B9C4378D1A12DFD /* Stamp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3509EB44444E70616CD940D7 /* Stamp.swift */; };
 		9E6E3BEDBD0E5734BD9075A9 /* Keychain.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3CDF3C514EC722D1DE910DAD /* Keychain.swift */; };
 		A3A09E3F515B03625A107C51 /* MirrorStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6F6E274D25E15C824C6FC48 /* MirrorStore.swift */; };
+		A46327E5FF5B0C2E0D2D7322 /* Unbounded-Variable.ttf in Resources */ = {isa = PBXBuildFile; fileRef = B83101BF726EBF1B2C5BFEDD /* Unbounded-Variable.ttf */; };
 		A690943ED3DE31B52481AFE0 /* CallsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13F6EEB72367E467B2D5545A /* CallsView.swift */; };
 		A9B3869B393B2195C50D4816 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 6DF716840520CF4210B41B4B /* Assets.xcassets */; };
+		AE939201BF25318289DB3095 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 822D14F87F6CF46D8232BF75 /* Theme.swift */; };
+		AF0BF668CCFBC11DA084ADB5 /* FonoWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 7E9AF70DEB23F1A645D185F3 /* FonoWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		AF8CEA9C9E0CDBD69C0C1CCB /* FoldersView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1BB1499A0E0966C6850C8181 /* FoldersView.swift */; };
+		B0CE2D95B41AD3DEA86EB958 /* LocalLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4238D0976508097BF3F00025 /* LocalLibrary.swift */; };
 		B81B9BC5BD19AD1B23280854 /* FonoKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = E3E6FB73C2D7E5E42199496C /* FonoKit.framework */; };
+		BA55FD60D422AFE936765B2A /* TranscriptEdit.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23B24353FA051E6533E9E39B /* TranscriptEdit.swift */; };
 		BF09BC0FC16454B477FE5C3E /* TranscriptFormat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45CCB0833B09F1F35A734CAC /* TranscriptFormat.swift */; };
 		C0063F65BC4DAF162D0C1FE9 /* Merge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 631934C2126718451AC7A93F /* Merge.swift */; };
 		C06A477CC116BAA9FB71F1E1 /* Fields.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35658D53DA6D7523DE361EA0 /* Fields.swift */; };
 		C3FAFB480E0B62CEBABAE44A /* CallRecord.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2AA537CF08EA4776C60054D /* CallRecord.swift */; };
 		C779A1A6AD5303B84C7239CC /* LibraryLocation.swift in Sources */ = {isa = PBXBuildFile; fileRef = DBB5615560C75E3736F57B6C /* LibraryLocation.swift */; };
+		C94431635A924F1EC294F11F /* WaveformBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA3A7DEDC8E545D1EC516871 /* WaveformBuilder.swift */; };
 		D53864B4DB5E0B9835676434 /* FonoApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B52F24A9075CF348A87C95FF /* FonoApp.swift */; };
+		D7110F672E92BAEB242BE710 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 599AEF8BA9F4A89AF39A8A31 /* Assets.xcassets */; };
 		D9EBF0D09870E7FD955649F8 /* OFL-jetbrainsmono.txt in Resources */ = {isa = PBXBuildFile; fileRef = 06481128A5D6A5F2BA55B107 /* OFL-jetbrainsmono.txt */; };
+		E49161F0100BC5A044F31B32 /* JetBrainsMono-Variable.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 48607029F46537DD10E95E9B /* JetBrainsMono-Variable.ttf */; };
 		E7F0310D37FE8AA032311108 /* DeviceID.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D68BCDA5413A5DEE7E3C608 /* DeviceID.swift */; };
+		EDCF8F607F090313F7019AAF /* DeepgramClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7362B28D6CA8A46FF63ACB9B /* DeepgramClient.swift */; };
+		F72C4D16E316ACD4DB39AFB7 /* FonoKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = E3E6FB73C2D7E5E42199496C /* FonoKit.framework */; };
 		F93B26A848848AC56D89C47B /* MirrorStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F1EB6B2F049DF1C1834F206 /* MirrorStoreTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
+		653026DFC98FEA857093B1C4 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 3F4B1322111FD4C75A89B4EF /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = C4259E70978D12FF9F50B604;
+			remoteInfo = FonoWidgets;
+		};
 		76330D724A88D04BE856866B /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 3F4B1322111FD4C75A89B4EF /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = B6F2B7DCF73A3592FFA58ABC;
+			remoteInfo = FonoKit;
+		};
+		EDE734B2DB147EFF190CF3C0 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = 3F4B1322111FD4C75A89B4EF /* Project object */;
 			proxyType = 1;
@@ -76,6 +112,17 @@
 			name = "Embed Frameworks";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A9C095BA71E59E4CDF8E2C9D /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				AF0BF668CCFBC11DA084ADB5 /* FonoWidgets.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		E85817A732D17270503BBBAE /* Embed Frameworks */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
@@ -91,40 +138,56 @@
 
 /* Begin PBXFileReference section */
 		06481128A5D6A5F2BA55B107 /* OFL-jetbrainsmono.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "OFL-jetbrainsmono.txt"; sourceTree = "<group>"; };
+		13E8AB14E51BB61857F74E4F /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		13F6EEB72367E467B2D5545A /* CallsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallsView.swift; sourceTree = "<group>"; };
 		1585104B902647531BF485B4 /* SearchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchView.swift; sourceTree = "<group>"; };
 		1BB1499A0E0966C6850C8181 /* FoldersView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FoldersView.swift; sourceTree = "<group>"; };
+		20539D04D20C3B930AC69A48 /* Fono.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Fono.entitlements; sourceTree = "<group>"; };
+		23B24353FA051E6533E9E39B /* TranscriptEdit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranscriptEdit.swift; sourceTree = "<group>"; };
 		2D68BCDA5413A5DEE7E3C608 /* DeviceID.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceID.swift; sourceTree = "<group>"; };
+		2DD54FACF2E909309BF3F660 /* MirrorStore+Writes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MirrorStore+Writes.swift"; sourceTree = "<group>"; };
 		33696438015A2F6D7403C800 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		3509EB44444E70616CD940D7 /* Stamp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Stamp.swift; sourceTree = "<group>"; };
 		35658D53DA6D7523DE361EA0 /* Fields.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Fields.swift; sourceTree = "<group>"; };
 		3CDF3C514EC722D1DE910DAD /* Keychain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Keychain.swift; sourceTree = "<group>"; };
 		3DD4D784AD41589999448371 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
+		3ED375CDAC5D3FA4C14A686F /* SpeakerSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeakerSheet.swift; sourceTree = "<group>"; };
 		3F9B8985CF1532F3FBB749C4 /* OFL-bricolagegrotesque.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "OFL-bricolagegrotesque.txt"; sourceTree = "<group>"; };
+		4238D0976508097BF3F00025 /* LocalLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalLibrary.swift; sourceTree = "<group>"; };
 		45283B8B9F4181A9E7DF3501 /* AudioController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioController.swift; sourceTree = "<group>"; };
 		45CCB0833B09F1F35A734CAC /* TranscriptFormat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranscriptFormat.swift; sourceTree = "<group>"; };
 		48607029F46537DD10E95E9B /* JetBrainsMono-Variable.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "JetBrainsMono-Variable.ttf"; sourceTree = "<group>"; };
+		4A37E7136DCE573929532FBC /* Recorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Recorder.swift; sourceTree = "<group>"; };
+		50616AB7E00B39E1C6461A1A /* FonoWidgets.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = FonoWidgets.entitlements; sourceTree = "<group>"; };
+		599AEF8BA9F4A89AF39A8A31 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		5F09A8D595E3086E2366AB90 /* FonoKitTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = FonoKitTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		631934C2126718451AC7A93F /* Merge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Merge.swift; sourceTree = "<group>"; };
 		6DF716840520CF4210B41B4B /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		7362B28D6CA8A46FF63ACB9B /* DeepgramClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeepgramClient.swift; sourceTree = "<group>"; };
+		7B07220835FAEABE276F1CE6 /* RecordingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingTests.swift; sourceTree = "<group>"; };
 		7B6CEC3251DC5F4F264F3841 /* TestSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestSupport.swift; sourceTree = "<group>"; };
 		7C099962C006EF2BDE05169E /* BricolageGrotesque-Variable.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "BricolageGrotesque-Variable.ttf"; sourceTree = "<group>"; };
+		7E9AF70DEB23F1A645D185F3 /* FonoWidgets.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = FonoWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		7F1EB6B2F049DF1C1834F206 /* MirrorStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MirrorStoreTests.swift; sourceTree = "<group>"; };
+		822D14F87F6CF46D8232BF75 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
+		824DA6B2F4FF7EA7EF1AC473 /* FonoWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FonoWidgets.swift; sourceTree = "<group>"; };
 		85F81C584462575FD816D7DD /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components.swift; sourceTree = "<group>"; };
 		8F0E7E1CC709DAEB12C0A243 /* WelcomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WelcomeView.swift; sourceTree = "<group>"; };
+		9E3ED637C8B02294B52288F1 /* RecordingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingView.swift; sourceTree = "<group>"; };
 		9E6DCE901687804D2B3B8F95 /* LibrarySnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibrarySnapshot.swift; sourceTree = "<group>"; };
 		A00B9E27016EEE02A8D3A3D0 /* Fono.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Fono.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A120E8FDA0FCA6FD4993F867 /* MergeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MergeTests.swift; sourceTree = "<group>"; };
 		AB6ED17F21C235A7E3D345E4 /* CallDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallDetailView.swift; sourceTree = "<group>"; };
 		B52F24A9075CF348A87C95FF /* FonoApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FonoApp.swift; sourceTree = "<group>"; };
 		B83101BF726EBF1B2C5BFEDD /* Unbounded-Variable.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Unbounded-Variable.ttf"; sourceTree = "<group>"; };
+		BA3A7DEDC8E545D1EC516871 /* WaveformBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WaveformBuilder.swift; sourceTree = "<group>"; };
 		BEE1312A1D67E847333943A8 /* OFL-unbounded.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "OFL-unbounded.txt"; sourceTree = "<group>"; };
 		CE125F81E08A702FCFBDEAE3 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		D624ACFD55024D393924D734 /* TextTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextTests.swift; sourceTree = "<group>"; };
 		D6F6E274D25E15C824C6FC48 /* MirrorStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MirrorStore.swift; sourceTree = "<group>"; };
 		DBB5615560C75E3736F57B6C /* LibraryLocation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryLocation.swift; sourceTree = "<group>"; };
-		E30C61DAF7E8441CACDA8D4F /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		E3E6FB73C2D7E5E42199496C /* FonoKit.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = FonoKit.framework; sourceTree = BUILT_PRODUCTS_DIR; };
+		EDCB32412B772EB230F152C9 /* RecordingShared.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingShared.swift; sourceTree = "<group>"; };
 		F0FF102035EFCF0A087CFCC7 /* CoordinatedFiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoordinatedFiles.swift; sourceTree = "<group>"; };
 		F2AA537CF08EA4776C60054D /* CallRecord.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallRecord.swift; sourceTree = "<group>"; };
 		F305EA59BCD3A93A080DD4EC /* Search.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Search.swift; sourceTree = "<group>"; };
@@ -147,6 +210,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		FE08D253935AFD16B448D360 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F72C4D16E316ACD4DB39AFB7 /* FonoKit.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -161,14 +232,6 @@
 				B83101BF726EBF1B2C5BFEDD /* Unbounded-Variable.ttf */,
 			);
 			path = Fonts;
-			sourceTree = "<group>";
-		};
-		0B0B12E456FE00052A4B4C2D /* Design */ = {
-			isa = PBXGroup;
-			children = (
-				E30C61DAF7E8441CACDA8D4F /* Theme.swift */,
-			);
-			path = Design;
 			sourceTree = "<group>";
 		};
 		0B97D4C5D448864134CF3C06 /* Sync */ = {
@@ -189,6 +252,15 @@
 			path = Resources;
 			sourceTree = "<group>";
 		};
+		19D9835EA000E758B145F4B2 /* Record */ = {
+			isa = PBXGroup;
+			children = (
+				4238D0976508097BF3F00025 /* LocalLibrary.swift */,
+				BA3A7DEDC8E545D1EC516871 /* WaveformBuilder.swift */,
+			);
+			path = Record;
+			sourceTree = "<group>";
+		};
 		1D9D6F9ACAA2E092CC628AF6 /* App */ = {
 			isa = PBXGroup;
 			children = (
@@ -206,14 +278,25 @@
 				DBB5615560C75E3736F57B6C /* LibraryLocation.swift */,
 				9E6DCE901687804D2B3B8F95 /* LibrarySnapshot.swift */,
 				D6F6E274D25E15C824C6FC48 /* MirrorStore.swift */,
+				2DD54FACF2E909309BF3F660 /* MirrorStore+Writes.swift */,
 			);
 			path = Store;
+			sourceTree = "<group>";
+		};
+		35DBF1CDE692F3A2A9C17FAC /* Record */ = {
+			isa = PBXGroup;
+			children = (
+				4A37E7136DCE573929532FBC /* Recorder.swift */,
+				9E3ED637C8B02294B52288F1 /* RecordingView.swift */,
+			);
+			path = Record;
 			sourceTree = "<group>";
 		};
 		38FBAB61C9EF5E7314BB42D7 /* Text */ = {
 			isa = PBXGroup;
 			children = (
 				F305EA59BCD3A93A080DD4EC /* Search.swift */,
+				23B24353FA051E6533E9E39B /* TranscriptEdit.swift */,
 				45CCB0833B09F1F35A734CAC /* TranscriptFormat.swift */,
 			);
 			path = Text;
@@ -228,6 +311,7 @@
 				1BB1499A0E0966C6850C8181 /* FoldersView.swift */,
 				1585104B902647531BF485B4 /* SearchView.swift */,
 				CE125F81E08A702FCFBDEAE3 /* SettingsView.swift */,
+				3ED375CDAC5D3FA4C14A686F /* SpeakerSheet.swift */,
 				8F0E7E1CC709DAEB12C0A243 /* WelcomeView.swift */,
 			);
 			path = Views;
@@ -236,9 +320,10 @@
 		6922A5C7C12CF17EB9EDBE38 /* Fono */ = {
 			isa = PBXGroup;
 			children = (
+				20539D04D20C3B930AC69A48 /* Fono.entitlements */,
 				33696438015A2F6D7403C800 /* Info.plist */,
 				1D9D6F9ACAA2E092CC628AF6 /* App */,
-				0B0B12E456FE00052A4B4C2D /* Design */,
+				35DBF1CDE692F3A2A9C17FAC /* Record */,
 				16620EAB688F06D6FA823CC0 /* Resources */,
 				3A4AD77D49317FCD5B308ABE /* Views */,
 			);
@@ -249,12 +334,33 @@
 			isa = PBXGroup;
 			children = (
 				FB592515358AE5241A9F9ECF /* Model */,
+				19D9835EA000E758B145F4B2 /* Record */,
 				CB45EB4D5B9B3EEB3EC9E03E /* Secrets */,
 				2C7412570A5D72F1A10D4A81 /* Store */,
 				0B97D4C5D448864134CF3C06 /* Sync */,
 				38FBAB61C9EF5E7314BB42D7 /* Text */,
+				C79E1ECA79FC4ECF62DFB24C /* Transcribe */,
 			);
 			path = FonoKit;
+			sourceTree = "<group>";
+		};
+		6FD1D3C9AA67EC3275A9AFC1 /* FonoWidgets */ = {
+			isa = PBXGroup;
+			children = (
+				599AEF8BA9F4A89AF39A8A31 /* Assets.xcassets */,
+				50616AB7E00B39E1C6461A1A /* FonoWidgets.entitlements */,
+				824DA6B2F4FF7EA7EF1AC473 /* FonoWidgets.swift */,
+				13E8AB14E51BB61857F74E4F /* Info.plist */,
+			);
+			path = FonoWidgets;
+			sourceTree = "<group>";
+		};
+		C79E1ECA79FC4ECF62DFB24C /* Transcribe */ = {
+			isa = PBXGroup;
+			children = (
+				7362B28D6CA8A46FF63ACB9B /* DeepgramClient.swift */,
+			);
+			path = Transcribe;
 			sourceTree = "<group>";
 		};
 		CB45EB4D5B9B3EEB3EC9E03E /* Secrets */ = {
@@ -270,10 +376,20 @@
 			children = (
 				A120E8FDA0FCA6FD4993F867 /* MergeTests.swift */,
 				7F1EB6B2F049DF1C1834F206 /* MirrorStoreTests.swift */,
+				7B07220835FAEABE276F1CE6 /* RecordingTests.swift */,
 				7B6CEC3251DC5F4F264F3841 /* TestSupport.swift */,
 				D624ACFD55024D393924D734 /* TextTests.swift */,
 			);
 			path = FonoKitTests;
+			sourceTree = "<group>";
+		};
+		E6F59417EF8EC1661674D1A2 /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				EDCB32412B772EB230F152C9 /* RecordingShared.swift */,
+				822D14F87F6CF46D8232BF75 /* Theme.swift */,
+			);
+			path = Shared;
 			sourceTree = "<group>";
 		};
 		F6FBF6EEECEA84DA08811A93 = {
@@ -282,6 +398,8 @@
 				6922A5C7C12CF17EB9EDBE38 /* Fono */,
 				6F8DEFF09212964565E797D7 /* FonoKit */,
 				DA668EFE3839321C3368A267 /* FonoKitTests */,
+				6FD1D3C9AA67EC3275A9AFC1 /* FonoWidgets */,
+				E6F59417EF8EC1661674D1A2 /* Shared */,
 				F72244893E79E111EB543414 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -292,6 +410,7 @@
 				A00B9E27016EEE02A8D3A3D0 /* Fono.app */,
 				E3E6FB73C2D7E5E42199496C /* FonoKit.framework */,
 				5F09A8D595E3086E2366AB90 /* FonoKitTests.xctest */,
+				7E9AF70DEB23F1A645D185F3 /* FonoWidgets.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -346,6 +465,26 @@
 			productReference = 5F09A8D595E3086E2366AB90 /* FonoKitTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
 		};
+		C4259E70978D12FF9F50B604 /* FonoWidgets */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = CFC363AE127BE0B04D9DB715 /* Build configuration list for PBXNativeTarget "FonoWidgets" */;
+			buildPhases = (
+				CE9268922FF06D79E7D3D909 /* Sources */,
+				1FC7738CF6454DBB80C68E30 /* Resources */,
+				FE08D253935AFD16B448D360 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				223A7156F56CF3B243BDA072 /* PBXTargetDependency */,
+			);
+			name = FonoWidgets;
+			packageProductDependencies = (
+			);
+			productName = FonoWidgets;
+			productReference = 7E9AF70DEB23F1A645D185F3 /* FonoWidgets.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 		D74EADBF19FC6F62BB01C51A /* Fono */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = DBB7ACCAFBAF27F2EBCA6907 /* Build configuration list for PBXNativeTarget "Fono" */;
@@ -353,12 +492,14 @@
 				B5E759EC78FBEC66FAC97613 /* Sources */,
 				E65FE78E8679597C13CC5882 /* Resources */,
 				B94B44ECFECDE9E36A51ABE1 /* Frameworks */,
+				A9C095BA71E59E4CDF8E2C9D /* Embed Foundation Extensions */,
 				64A213E7E16172CE149909DB /* Embed Frameworks */,
 			);
 			buildRules = (
 			);
 			dependencies = (
 				F0B997713CC81E504A8F9892 /* PBXTargetDependency */,
+				8A0ED0B90F9E6C1676F5F4A9 /* PBXTargetDependency */,
 			);
 			name = Fono;
 			packageProductDependencies = (
@@ -381,6 +522,10 @@
 						ProvisioningStyle = Automatic;
 					};
 					C2CD4D738C828D7473947CFE = {
+						DevelopmentTeam = V7H9Y9K6Z7;
+						ProvisioningStyle = Automatic;
+					};
+					C4259E70978D12FF9F50B604 = {
 						DevelopmentTeam = V7H9Y9K6Z7;
 						ProvisioningStyle = Automatic;
 					};
@@ -407,11 +552,26 @@
 				D74EADBF19FC6F62BB01C51A /* Fono */,
 				B6F2B7DCF73A3592FFA58ABC /* FonoKit */,
 				C2CD4D738C828D7473947CFE /* FonoKitTests */,
+				C4259E70978D12FF9F50B604 /* FonoWidgets */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
+		1FC7738CF6454DBB80C68E30 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D7110F672E92BAEB242BE710 /* Assets.xcassets in Resources */,
+				623D69CDA116BCBBEF811AF2 /* BricolageGrotesque-Variable.ttf in Resources */,
+				E49161F0100BC5A044F31B32 /* JetBrainsMono-Variable.ttf in Resources */,
+				05F99DB29BF57915023283C4 /* OFL-bricolagegrotesque.txt in Resources */,
+				086A8177AF1D980C6A85F259 /* OFL-jetbrainsmono.txt in Resources */,
+				111DE0FC7A18B583A1EDDAFE /* OFL-unbounded.txt in Resources */,
+				A46327E5FF5B0C2E0D2D7322 /* Unbounded-Variable.ttf in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		E65FE78E8679597C13CC5882 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -435,6 +595,7 @@
 			files = (
 				8D13757654931D7012F831B9 /* MergeTests.swift in Sources */,
 				F93B26A848848AC56D89C47B /* MirrorStoreTests.swift in Sources */,
+				244AA4E36796D5A56DE424F8 /* RecordingTests.swift in Sources */,
 				7536429E1AA2053B66210DA7 /* TestSupport.swift in Sources */,
 				72E8AD38106754DF5AA5EFC4 /* TextTests.swift in Sources */,
 			);
@@ -446,16 +607,21 @@
 			files = (
 				C3FAFB480E0B62CEBABAE44A /* CallRecord.swift in Sources */,
 				19B2DD1BAB9D32C08AE699C9 /* CoordinatedFiles.swift in Sources */,
+				EDCF8F607F090313F7019AAF /* DeepgramClient.swift in Sources */,
 				E7F0310D37FE8AA032311108 /* DeviceID.swift in Sources */,
 				C06A477CC116BAA9FB71F1E1 /* Fields.swift in Sources */,
 				9E6E3BEDBD0E5734BD9075A9 /* Keychain.swift in Sources */,
 				C779A1A6AD5303B84C7239CC /* LibraryLocation.swift in Sources */,
 				861AE4B9407DDADCAA202348 /* LibrarySnapshot.swift in Sources */,
+				B0CE2D95B41AD3DEA86EB958 /* LocalLibrary.swift in Sources */,
 				C0063F65BC4DAF162D0C1FE9 /* Merge.swift in Sources */,
+				9926ECECB217672DFCC0FB7D /* MirrorStore+Writes.swift in Sources */,
 				A3A09E3F515B03625A107C51 /* MirrorStore.swift in Sources */,
 				407534BA5406EA5DD5F7F716 /* Search.swift in Sources */,
 				9E39CE4A3B9C4378D1A12DFD /* Stamp.swift in Sources */,
+				BA55FD60D422AFE936765B2A /* TranscriptEdit.swift in Sources */,
 				BF09BC0FC16454B477FE5C3E /* TranscriptFormat.swift in Sources */,
+				C94431635A924F1EC294F11F /* WaveformBuilder.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -470,16 +636,40 @@
 				9BF2EC97BAEA1068C4C833FE /* Components.swift in Sources */,
 				AF8CEA9C9E0CDBD69C0C1CCB /* FoldersView.swift in Sources */,
 				D53864B4DB5E0B9835676434 /* FonoApp.swift in Sources */,
+				0A9C506E98C8B488B75B0038 /* Recorder.swift in Sources */,
+				90050FF7DD0B09C500F0B207 /* RecordingShared.swift in Sources */,
+				81CCEECCD93816CC67138680 /* RecordingView.swift in Sources */,
 				6E11EC13B53587EE892B00B8 /* SearchView.swift in Sources */,
 				7832B90C256A575221171300 /* SettingsView.swift in Sources */,
-				2AD8579B7B0D3651BDEAED32 /* Theme.swift in Sources */,
+				34DCC5670AC2947FE6A538BA /* SpeakerSheet.swift in Sources */,
+				46C3D35C56C7A56AA1138532 /* Theme.swift in Sources */,
 				653208608BE9BC133B83328C /* WelcomeView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		CE9268922FF06D79E7D3D909 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				858C95587A5AB31A3B2873BC /* FonoWidgets.swift in Sources */,
+				226BE9EA7225B020DF899105 /* RecordingShared.swift in Sources */,
+				AE939201BF25318289DB3095 /* Theme.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
+		223A7156F56CF3B243BDA072 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = B6F2B7DCF73A3592FFA58ABC /* FonoKit */;
+			targetProxy = EDE734B2DB147EFF190CF3C0 /* PBXContainerItemProxy */;
+		};
+		8A0ED0B90F9E6C1676F5F4A9 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = C4259E70978D12FF9F50B604 /* FonoWidgets */;
+			targetProxy = 653026DFC98FEA857093B1C4 /* PBXContainerItemProxy */;
+		};
 		EEB04351F1C8BF3A3E88E051 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			target = B6F2B7DCF73A3592FFA58ABC /* FonoKit */;
@@ -514,6 +704,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Fono/Fono.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Fono/Info.plist;
@@ -527,6 +718,25 @@
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Release;
+		};
+		1533EDB943EAC1210C21C36C /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = NO;
+				CODE_SIGN_ENTITLEMENTS = FonoWidgets/FonoWidgets.entitlements;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = FonoWidgets/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = dev.pstepanov.fono.ios.widgets;
+				PRODUCT_NAME = FonoWidgets;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
 		};
 		30349653BBB9BD69EEAF21F0 /* Debug */ = {
 			isa = XCBuildConfiguration;
@@ -602,6 +812,7 @@
 		6F0AC026C4843B5F44FEFC7A /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_IDENTITY = "";
 				CURRENT_PROJECT_VERSION = 1;
 				DEFINES_MODULE = YES;
@@ -623,11 +834,31 @@
 			};
 			name = Release;
 		};
+		7DC1396591531924698006A3 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = NO;
+				CODE_SIGN_ENTITLEMENTS = FonoWidgets/FonoWidgets.entitlements;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = FonoWidgets/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = dev.pstepanov.fono.ios.widgets;
+				PRODUCT_NAME = FonoWidgets;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 		B7148239FB674493A95C4CA1 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Fono/Fono.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Fono/Info.plist;
@@ -709,6 +940,7 @@
 		D60490920C75E216696720B1 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_IDENTITY = "";
 				CURRENT_PROJECT_VERSION = 1;
 				DEFINES_MODULE = YES;
@@ -772,6 +1004,15 @@
 			buildConfigurations = (
 				D60490920C75E216696720B1 /* Debug */,
 				6F0AC026C4843B5F44FEFC7A /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		CFC363AE127BE0B04D9DB715 /* Build configuration list for PBXNativeTarget "FonoWidgets" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				1533EDB943EAC1210C21C36C /* Debug */,
+				7DC1396591531924698006A3 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;

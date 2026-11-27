@@ -79,6 +79,30 @@ public struct CoordinatedFiles: Sendable {
         return true
     }
 
+    /// Copies a file (audio) into place the same way: staged copy, then one coordinated move.
+    public func copy(_ source: URL, to url: URL) throws {
+        let fm = FileManager.default
+        try fm.createDirectory(at: staging, withIntermediateDirectories: true)
+        let staged = staging.appendingPathComponent(UUID().uuidString + "-" + url.lastPathComponent)
+        try fm.copyItem(at: source, to: staged)
+        defer { try? fm.removeItem(at: staged) }
+
+        var result: Result<Void, Error> = .success(())
+        var coordError: NSError?
+        NSFileCoordinator().coordinate(writingItemAt: url, options: [.forReplacing], error: &coordError) { actual in
+            result = Result {
+                try fm.createDirectory(at: actual.deletingLastPathComponent(), withIntermediateDirectories: true)
+                if fm.fileExists(atPath: actual.path) {
+                    _ = try fm.replaceItemAt(actual, withItemAt: staged)
+                } else {
+                    try fm.moveItem(at: staged, to: actual)
+                }
+            }
+        }
+        if let coordError { throw FileError.coordination(coordError) }
+        try result.get()
+    }
+
     public func makeFolder(_ url: URL) throws {
         var result: Result<Void, Error> = .success(())
         var coordError: NSError?

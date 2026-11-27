@@ -9,6 +9,7 @@ struct CallRoute: Hashable {
 
 /// One call in a list: title, then when, how long and where it is filed.
 struct CallRow: View {
+    @Environment(AppModel.self) private var model
     let call: CallEntry
     var snippet: String?
     var showFolder = true
@@ -48,6 +49,7 @@ struct CallRow: View {
         }
         .padding(.vertical, 6)
         .accessibilityElement(children: .combine)
+        .accessibilityValue(call.record.pinned ? "Pinned" : "")
     }
 
     private var meta: String {
@@ -59,18 +61,22 @@ struct CallRow: View {
     }
 
     private var statusNote: String? {
+        if model.isOnlyHere(call.id) { return "On this iPhone" }
         switch call.record.status {
-        case .transcribing: return "Transcribing"
+        case .transcribing: return model.transcribingID == call.id ? "Transcribing here" : "Transcribing"
         case .failed: return "Not transcribed"
         case .ready: return nil
         }
     }
 }
 
-/// Swipe and long-press actions shared by every list of calls.
+/// Swipe and long-press actions shared by every list of calls: pin, file, rename, share, delete.
 struct CallActions: ViewModifier {
     @Environment(AppModel.self) private var model
     let call: CallEntry
+    @State private var renaming = false
+    @State private var newTitle = ""
+    @State private var confirmDelete = false
 
     func body(content: Content) -> some View {
         content
@@ -82,6 +88,14 @@ struct CallActions: ViewModifier {
                 }
                 .tint(Palette.accent)
             }
+            .swipeActions(edge: .trailing) {
+                Button {
+                    confirmDelete = true
+                } label: {
+                    Label { Text("Delete") } icon: { Image("Icons/trash") }
+                }
+                .tint(Palette.rec)
+            }
             .contextMenu {
                 Button {
                     model.setPinned(!call.record.pinned, call.id)
@@ -89,7 +103,65 @@ struct CallActions: ViewModifier {
                     Label { Text(call.record.pinned ? "Unpin" : "Pin") } icon: { Image(call.record.pinned ? "Icons/push-pin-slash" : "Icons/push-pin") }
                 }
                 FolderMenu(call: call)
+                Button {
+                    newTitle = call.title
+                    renaming = true
+                } label: {
+                    Label { Text("Rename") } icon: { Image("Icons/pencil-simple") }
+                }
+                ShareTranscriptButton(call: call)
+                Divider()
+                Button(role: .destructive) {
+                    confirmDelete = true
+                } label: {
+                    Label { Text("Delete") } icon: { Image("Icons/trash") }
+                }
             }
+            .renameAlert(isPresented: $renaming, title: $newTitle) { model.rename(call.id, to: $0) }
+            .deleteConfirmation(isPresented: $confirmDelete, call: call) { model.delete(call.id) }
+    }
+}
+
+extension View {
+    /// "Rename call" with the title in a field.
+    func renameAlert(isPresented: Binding<Bool>, title: Binding<String>, save: @escaping (String) -> Void) -> some View {
+        alert("Rename call", isPresented: isPresented) {
+            TextField("Title", text: title)
+            Button("Save") { save(title.wrappedValue) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("The new title shows on your Mac too.")
+        }
+    }
+
+    /// "Delete this call?", saying where it goes.
+    func deleteConfirmation(isPresented: Binding<Bool>, call: CallEntry, delete: @escaping () -> Void) -> some View {
+        confirmationDialog("Delete \u{201C}\(call.title)\u{201D}?", isPresented: isPresented, titleVisibility: .visible) {
+            Button("Delete call", role: .destructive, action: delete)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(call.record.origin.hasPrefix("mac-")
+                 ? "It's removed from this iPhone and iCloud, and moved to the Trash on your Mac."
+                 : "It's removed from this iPhone, iCloud and your Mac.")
+        }
+    }
+}
+
+/// Shares the transcript as text (the same text as Copy on the Mac).
+struct ShareTranscriptButton: View {
+    @Environment(AppModel.self) private var model
+    let call: CallEntry
+
+    var body: some View {
+        let utterances = model.snapshot.utterances(call.id)
+        if !utterances.isEmpty {
+            ShareLink(item: TranscriptFormat.plainText(
+                title: call.title, date: call.createdDate, durationSecs: call.record.durationSecs,
+                utterances: utterances, names: call.record.speakerNames, me: model.me),
+                      subject: Text(call.title)) {
+                Label { Text("Share transcript") } icon: { Image("Icons/export") }
+            }
+        }
     }
 }
 
@@ -173,25 +245,38 @@ struct SyncBanner: View {
     }
 }
 
-/// A quiet empty state: the mark, a line, a hint.
+/// A quiet empty state: the mark (or an icon, or a spinner while loading), a line, a hint.
 struct EmptyState: View {
     var title: String
     var detail: String
+    var icon: String?
+    var loading = false
 
     var body: some View {
         VStack(spacing: 14) {
-            LogoMark(size: 34)
-                .opacity(0.35)
+            Group {
+                if loading {
+                    ProgressView().controlSize(.regular)
+                } else if let icon {
+                    Icon(icon, size: 30).foregroundStyle(Palette.faint)
+                } else {
+                    LogoMark(size: 34).opacity(0.35)
+                }
+            }
+            .frame(height: 36)
             Text(title)
                 .font(FonoFont.body(17, weight: 600, relativeTo: .headline))
                 .foregroundStyle(Palette.text)
+                .multilineTextAlignment(.center)
             Text(detail)
                 .font(FonoFont.body(14.5, relativeTo: .subheadline))
                 .foregroundStyle(Palette.muted)
                 .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(32)
         .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
     }
 }
 

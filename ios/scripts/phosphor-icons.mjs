@@ -31,7 +31,16 @@ const ICONS = {
   Check: ["bold"],
   DeviceMobile: ["regular"],
   Laptop: ["regular"],
+  Microphone: ["regular", "fill"],
+  MicrophoneSlash: ["regular"],
+  PencilSimple: ["regular"],
+  Export: ["regular"],
+  ArrowsMerge: ["regular"],
 };
+
+// The home screen widget and the Live Activity draw these few, from their own catalog.
+const WIDGET_ICONS = ["microphone", "microphone-fill", "pause-fill", "push-pin-fill", "waveform"];
+const widgetOut = "ios/FonoWidgets/Assets.xcassets/Icons";
 
 const defs = "node_modules/@phosphor-icons/react/dist/defs";
 const out = "ios/Fono/Resources/Assets.xcassets/Icons";
@@ -60,4 +69,13 @@ for (const [name, weights] of Object.entries(ICONS)) {
     }, null, 2));
   }
 }
-console.log("icons written to", out);
+if (existsSync(widgetOut)) rmSync(widgetOut, { recursive: true });
+mkdirSync(widgetOut, { recursive: true });
+writeFileSync(join(widgetOut, "Contents.json"), JSON.stringify({ info: { author: "xcode", version: 1 }, properties: { "provides-namespace": true } }, null, 2));
+for (const asset of WIDGET_ICONS) {
+  const from = join(out, `${asset}.imageset`);
+  const to = join(widgetOut, `${asset}.imageset`);
+  mkdirSync(to, { recursive: true });
+  for (const file of [`${asset}.svg`, "Contents.json"]) writeFileSync(join(to, file), readFileSync(join(from, file)));
+}
+console.log("icons written to", out, "and", widgetOut);

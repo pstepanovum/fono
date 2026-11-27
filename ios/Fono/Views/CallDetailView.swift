@@ -5,12 +5,17 @@ import SwiftUI
 struct CallDetailView: View {
     @Environment(AppModel.self) private var model
     @Environment(AudioController.self) private var audio
+    @Environment(\.dismiss) private var dismiss
     let route: CallRoute
     @State private var waveform: Waveform?
     @State private var scrolledToStart = false
+    @State private var renaming = false
+    @State private var newTitle = ""
+    @State private var confirmDelete = false
+    @State private var editingSpeaker: SpeakerRoute?
 
     var body: some View {
-        if let call = model.snapshot.call(route.id) {
+        if let call = model.library.call(route.id) {
             content(call)
         } else {
             EmptyState(title: "This call is gone", detail: "It was deleted on another device.")
@@ -43,7 +48,7 @@ struct CallDetailView: View {
                     transcriptNotice(call, hasWords: !turns.isEmpty)
                         .padding(.top, 20)
                     if !turns.isEmpty {
-                        speakersLine(TranscriptFormat.speakerKeys(utterances), names: names)
+                        speakersLine(TranscriptFormat.speakerKeys(utterances), names: names, editable: call.transcript == .ready && !model.isOnlyHere(call.id))
                             .padding(.top, 22)
                         LazyVStack(alignment: .leading, spacing: 4) {
                             ForEach(turns) { turn in
@@ -74,6 +79,15 @@ struct CallDetailView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) { menu(call, utterances: utterances) }
         }
+        .renameAlert(isPresented: $renaming, title: $newTitle) { model.rename(call.id, to: $0) }
+        .deleteConfirmation(isPresented: $confirmDelete, call: call) {
+            audio.release(call.id)
+            dismiss()
+            model.delete(call.id)
+        }
+        .sheet(item: $editingSpeaker) { route in
+            SpeakerSheet(callID: call.id, key: route.key)
+        }
         .task(id: call.id) {
             audio.load(call.id, url: model.audioURL(call.id), presence: call.audio, fallbackDuration: call.record.durationSecs)
             waveform = await model.waveform(call.id)
@@ -85,11 +99,19 @@ struct CallDetailView: View {
 
     private func header(_ call: CallEntry) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(call.title)
-                .font(FonoFont.display(22, weight: 500, relativeTo: .title2))
-                .foregroundStyle(Palette.text)
-                .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
+            Button {
+                newTitle = call.title
+                renaming = true
+            } label: {
+                Text(call.title)
+                    .font(FonoFont.display(22, weight: 500, relativeTo: .title2))
+                    .foregroundStyle(Palette.text)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityHint("Double-tap to rename.")
             HStack(spacing: 6) {
                 Text([TranscriptFormat.when(call.createdDate), TranscriptFormat.duration(call.record.durationSecs)].filter { !$0.isEmpty }.joined(separator: " · "))
                     .font(FonoFont.mono(12.5))
@@ -111,36 +133,69 @@ struct CallDetailView: View {
 
     @ViewBuilder
     private func transcriptNotice(_ call: CallEntry, hasWords: Bool) -> some View {
+        let fromPhone = call.record.origin.hasPrefix("iphone-")
+        let local = model.localCall(call.id)
         switch (call.transcript, call.record.status) {
         case (.waiting, _):
             Notice(icon: "cloud-arrow-down", text: hasWords ? "A newer transcript is on its way from iCloud." : "The transcript is on its way from iCloud.")
+        case (.none, .transcribing) where model.isOnlyHere(call.id):
+            Notice(icon: "device-mobile", text: local?.error.map { "Saved on this iPhone. It goes to iCloud once Fono can reach the folder (\($0))." }
+                   ?? "Saved on this iPhone. It goes to iCloud and your Mac in a moment.")
+        case (.none, .transcribing) where model.transcribingID == call.id:
+            Notice(icon: "waveform", text: "Transcribing on this iPhone.")
+        case (.none, .transcribing) where fromPhone && local?.transcription == .pending:
+            Notice(icon: "waveform", text: local?.error.map { "Not transcribed yet: \($0)" } ?? "Transcribing on this iPhone shortly.")
+        case (.none, .transcribing) where fromPhone:
+            Notice(icon: "laptop", text: DeepgramKeychain.hasKey
+                   ? "Your Mac transcribes this when it next syncs."
+                   : "Your Mac transcribes this when it next syncs. Add a Deepgram key in Settings to transcribe on this iPhone.")
         case (.none, .transcribing):
-            Notice(icon: "waveform", text: call.record.origin.hasPrefix("iphone-") ? "Transcribing. Your Mac takes over if this iPhone can't." : "Transcribing on your Mac.")
+            Notice(icon: "waveform", text: "Transcribing on your Mac.")
+        case (.none, .failed) where fromPhone:
+            Notice(icon: "warning", text: "This recording wasn't transcribed.", tint: Palette.warn,
+                   action: DeepgramKeychain.hasKey ? ("Transcribe again", { model.retranscribe(call.id) }) : nil)
         case (.none, .failed):
             Notice(icon: "warning", text: "This call wasn't transcribed. Transcribe it again from Fono on your Mac.", tint: Palette.warn)
         case (.none, .ready) where !hasWords:
+            Notice(icon: "warning", text: "No words were heard in this call.")
+        case (.ready, _) where !hasWords:
             Notice(icon: "warning", text: "No words were heard in this call.")
         default:
             EmptyView()
         }
     }
 
-    private func speakersLine(_ keys: [String], names: [String: String]) -> some View {
+    private func speakersLine(_ keys: [String], names: [String: String], editable: Bool) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach(keys, id: \.self) { key in
-                    HStack(spacing: 6) {
-                        Circle().fill(Palette.speaker(key)).frame(width: 7, height: 7)
-                        Text(TranscriptFormat.speakerName(key, names: names, me: model.me))
-                            .font(FonoFont.body(13.5, weight: 500, relativeTo: .footnote))
-                            .foregroundStyle(Palette.text)
+                    let name = TranscriptFormat.speakerName(key, names: names, me: model.me)
+                    Button {
+                        editingSpeaker = SpeakerRoute(key: key)
+                    } label: {
+                        HStack(spacing: 6) {
+                            Circle().fill(Palette.speaker(key)).frame(width: 7, height: 7)
+                            Text(name)
+                                .font(FonoFont.body(13.5, weight: 500, relativeTo: .footnote))
+                                .foregroundStyle(Palette.text)
+                            if editable {
+                                Icon("pencil-simple", size: 12).foregroundStyle(Palette.faint)
+                            }
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .frame(minHeight: 32)
+                        .overlay(RoundedRectangle(cornerRadius: Radius.base).strokeBorder(Palette.lineStrong, lineWidth: 1))
+                        .contentShape(Rectangle())
                     }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .overlay(RoundedRectangle(cornerRadius: Radius.base).strokeBorder(Palette.lineStrong, lineWidth: 1))
+                    .buttonStyle(PressScale())
+                    .disabled(!editable)
+                    .accessibilityLabel(name)
+                    .accessibilityHint(editable ? "Double-tap to rename, or join with another speaker." : "")
                 }
             }
         }
+        .scrollClipDisabled()
     }
 
     private func isNow(_ turn: TranscriptFormat.Turn, _ call: CallEntry) -> Bool {
@@ -155,13 +210,29 @@ struct CallDetailView: View {
                 Label { Text(call.record.pinned ? "Unpin" : "Pin") } icon: { Image(call.record.pinned ? "Icons/push-pin-slash" : "Icons/push-pin") }
             }
             FolderMenu(call: call)
+            Button {
+                newTitle = call.title
+                renaming = true
+            } label: {
+                Label { Text("Rename") } icon: { Image("Icons/pencil-simple") }
+            }
             if !utterances.isEmpty {
                 Button {
                     UIPasteboard.general.string = TranscriptFormat.plainText(
                         title: call.title, date: call.createdDate, durationSecs: call.record.durationSecs,
                         utterances: utterances, names: call.record.speakerNames, me: model.me)
+                    Haptics.success()
                 } label: {
                     Label { Text("Copy transcript") } icon: { Image("Icons/copy") }
+                }
+                ShareTranscriptButton(call: call)
+            }
+            if call.record.origin.hasPrefix("iphone-"), model.transcribingID == nil, DeepgramKeychain.hasKey,
+               call.record.status == .failed || (call.record.status == .transcribing && model.localCall(call.id) == nil) {
+                Button {
+                    model.retranscribe(call.id)
+                } label: {
+                    Label { Text("Transcribe again") } icon: { Image("Icons/waveform") }
                 }
             }
             if audio.callID == call.id, audio.canRemoveDownload {
@@ -171,6 +242,12 @@ struct CallDetailView: View {
                 } label: {
                     Label { Text("Remove download") } icon: { Image("Icons/cloud-slash") }
                 }
+            }
+            Divider()
+            Button(role: .destructive) {
+                confirmDelete = true
+            } label: {
+                Label { Text("Delete") } icon: { Image("Icons/trash") }
             }
         } label: {
             Icon("dots-three-bold", size: 22)
@@ -366,10 +443,17 @@ struct WaveformScrubber: View {
     /// Peaks down to `count` bars; without a waveform, a flat line.
     private func resample(_ bins: [Float]?, to count: Int) -> [Float] {
         guard let bins, !bins.isEmpty else { return Array(repeating: 0.06, count: count) }
+        // Scaled to the loudest moment, so a quiet room still shows who spoke when.
+        let scale = 1 / max(bins.max() ?? 1, 0.02)
         return (0..<count).map { i in
             let from = i * bins.count / count
             let to = max(from + 1, (i + 1) * bins.count / count)
-            return min(1, (bins[from..<min(to, bins.count)].max() ?? 0) * 0.9 + 0.04)
+            return min(1, (bins[from..<min(to, bins.count)].max() ?? 0) * scale * 0.9 + 0.04)
         }
     }
+}
+
+struct SpeakerRoute: Identifiable, Hashable {
+    var key: String
+    var id: String { key }
 }

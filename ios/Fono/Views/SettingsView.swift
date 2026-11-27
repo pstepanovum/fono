@@ -33,6 +33,10 @@ struct SettingsView: View {
                         }
                     }
                     .padding(.vertical, 2)
+                    Toggle(isOn: $model.keepAudio) {
+                        Text("Keep audio on this iPhone").font(FonoFont.body(16, relativeTo: .body))
+                    }
+                    .tint(Palette.accent)
                     Button("Check now") { model.refresh() }
                         .font(FonoFont.body(16, weight: 500, relativeTo: .body))
                     Button("Choose another folder") { choosing = true }
@@ -40,7 +44,9 @@ struct SettingsView: View {
                 } header: {
                     SectionTitle("iCloud")
                 } footer: {
-                    Text("Calls, transcripts, folders and pins sync through this folder. Audio downloads when you play it.")
+                    Text(model.keepAudio
+                         ? "Calls, transcripts, folders and pins sync through this folder. Every call's audio is downloaded to this iPhone."
+                         : "Calls, transcripts, folders and pins sync through this folder. Audio downloads when you play it.")
                         .font(FonoFont.body(13, relativeTo: .footnote))
                 }
 
@@ -106,8 +112,10 @@ struct SettingsView: View {
     }
 }
 
-/// The phone's own Deepgram key, checked before it is kept, stored only in this iPhone's Keychain.
+/// The phone's own Deepgram key, checked before it is kept, stored only in this iPhone's Keychain,
+/// and the language recordings on this iPhone are transcribed in.
 struct DeepgramSection: View {
+    @Environment(AppModel.self) private var model
     @State private var hasKey = DeepgramKeychain.hasKey
     @State private var entering = false
     @State private var draft = ""
@@ -147,6 +155,13 @@ struct DeepgramSection: View {
                         .font(FonoFont.body(16, relativeTo: .body))
                 }
             }
+            Picker(selection: Binding(get: { model.language }, set: { model.language = $0 })) {
+                ForEach(Languages.all, id: \.code) { language in
+                    Text(language.name).tag(language.code)
+                }
+            } label: {
+                Text("Language").font(FonoFont.body(16, relativeTo: .body))
+            }
             if let message {
                 Text(message)
                     .font(FonoFont.body(13.5, relativeTo: .footnote))
@@ -155,7 +170,7 @@ struct DeepgramSection: View {
         } header: {
             SectionTitle("Deepgram")
         } footer: {
-            Text("Calls recorded on this iPhone are transcribed with this key. It never leaves this iPhone; without one, your Mac transcribes them.")
+            Text("Recordings made on this iPhone are transcribed with this key, in this language. The key never leaves this iPhone; without one, your Mac transcribes them.")
                 .font(FonoFont.body(13, relativeTo: .footnote))
         }
         .confirmationDialog("Remove the Deepgram key from this iPhone?", isPresented: $confirmRemove, titleVisibility: .visible) {
@@ -178,9 +193,11 @@ struct DeepgramSection: View {
         }
         do {
             try DeepgramKeychain.save(key)
+            Haptics.success()
             hasKey = true
             entering = false
             draft = ""
+            model.processOutbox()
         } catch {
             message = error.localizedDescription
         }

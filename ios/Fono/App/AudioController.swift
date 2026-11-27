@@ -85,6 +85,15 @@ final class AudioController {
         }
     }
 
+    /// Lets go of a call's audio (it is being deleted).
+    func release(_ id: String) {
+        guard callID == id else { return }
+        stop()
+        callID = nil
+        url = nil
+        download = .unavailable
+    }
+
     /// Whether the audio can be removed from this iPhone (downloaded and stored in iCloud).
     var canRemoveDownload: Bool {
         guard download == .ready, let url else { return false }
@@ -106,8 +115,11 @@ final class AudioController {
 
     private func play() {
         preparePlayer()
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
-        try? AVAudioSession.sharedInstance().setActive(true)
+        // While recording, the session already plays and records; switching it would stop the recording.
+        if !Recorder.shared.isActive {
+            try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
+            try? AVAudioSession.sharedInstance().setActive(true)
+        }
         if currentTime >= duration - 0.25 { seek(to: 0) }
         player?.play()
         isPlaying = true

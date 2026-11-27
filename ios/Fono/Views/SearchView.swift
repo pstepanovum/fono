@@ -40,6 +40,6 @@ struct SearchView: View {
     private var trimmed: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     private var hits: [Search.Hit] {
-        Search.run(trimmed, in: model.snapshot, me: model.me)
+        Search.run(trimmed, in: model.library, me: model.me)
     }
 }

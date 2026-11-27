@@ -29,6 +29,14 @@ public struct CallEntry: Codable, Hashable, Identifiable, Sendable {
     public var hasOwnRecord: Bool
     public var hasWaveform: Bool
 
+    public init(record: CallRecord, audio: AudioPresence, transcript: TranscriptState, hasOwnRecord: Bool, hasWaveform: Bool) {
+        self.record = record
+        self.audio = audio
+        self.transcript = transcript
+        self.hasOwnRecord = hasOwnRecord
+        self.hasWaveform = hasWaveform
+    }
+
     public var title: String { record.title.isEmpty ? "Untitled call" : record.title }
     public var createdDate: Date { record.createdDate }
 }

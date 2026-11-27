@@ -26,6 +26,13 @@ targets:
     platform: iOS
     sources:
       - path: Fono
+      - path: Shared
+    entitlements:
+      path: Fono/Fono.entitlements
+      properties:
+        # The home screen widget reads the recent calls the app writes here.
+        com.apple.security.application-groups:
+          - group.dev.pstepanov.fono
     settings:
       base:
         PRODUCT_NAME: Fono
@@ -52,13 +59,58 @@ targets:
           - Unbounded-Variable.ttf
           - BricolageGrotesque-Variable.ttf
           - JetBrainsMono-Variable.ttf
-        # Recording continues with the screen locked (the recording step uses it).
+        # Recording continues with the screen locked; fetch is for the background sync pass.
         UIBackgroundModes:
           - audio
+          - fetch
+        BGTaskSchedulerPermittedIdentifiers:
+          - dev.pstepanov.fono.ios.refresh
         NSMicrophoneUsageDescription: Fono records the conversation you start, on this iPhone.
+        NSSupportsLiveActivities: true
+        CFBundleURLTypes:
+          - CFBundleURLName: dev.pstepanov.fono.ios
+            CFBundleURLSchemes:
+              - fono
         UISupportsDocumentBrowser: false
     dependencies:
       - target: FonoKit
+      - target: FonoWidgets
+
+  FonoWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: FonoWidgets
+      - path: Shared
+      - path: Fono/Resources/Fonts
+        buildPhase: resources
+    entitlements:
+      path: FonoWidgets/FonoWidgets.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.dev.pstepanov.fono
+    settings:
+      base:
+        PRODUCT_NAME: FonoWidgets
+        PRODUCT_BUNDLE_IDENTIFIER: dev.pstepanov.fono.ios.widgets
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: FonoWidgets/Info.plist
+        ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS: NO
+    info:
+      path: FonoWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: Fono
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UIAppFonts:
+          - Unbounded-Variable.ttf
+          - BricolageGrotesque-Variable.ttf
+          - JetBrainsMono-Variable.ttf
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    dependencies:
+      - target: FonoKit
+        embed: false
 
   FonoKit:
     type: framework
@@ -72,6 +124,7 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         SKIP_INSTALL: YES
         DEFINES_MODULE: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
 
   FonoKitTests:
     type: bundle.unit-test

@@ -14,12 +14,12 @@ struct FoldersView: View {
                 Section {
                     ForEach(model.snapshot.folders, id: \.self) { folder in
                         NavigationLink(value: FolderRoute(name: folder)) {
-                            row(folder, icon: "folder-simple", count: model.snapshot.calls(inFolder: folder).count)
+                            row(folder, icon: "folder-simple", count: model.library.calls(inFolder: folder).count)
                         }
                     }
                     .onMove { model.moveFolders(from: $0, to: $1) }
                     NavigationLink(value: FolderRoute(name: nil)) {
-                        row("Not in a folder", icon: "folder-simple", count: model.snapshot.calls(inFolder: nil).count, quiet: true)
+                        row("Not in a folder", icon: "folder-simple", count: model.library.calls(inFolder: nil).count, quiet: true)
                     }
                 }
                 .listRowBackground(Palette.bg)
@@ -51,7 +51,7 @@ struct FoldersView: View {
                 Text("It appears on your Mac too.")
             }
             .navigationDestination(for: FolderRoute.self) { route in
-                CallList(calls: model.snapshot.calls(inFolder: route.name), showFolder: false, emptyTitle: "Nothing filed here", emptyDetail: "Move a call here from its menu.")
+                CallList(calls: model.library.calls(inFolder: route.name), showFolder: false, emptyTitle: "Nothing filed here", emptyDetail: "Move a call here from its menu.")
                     .navigationTitle(route.name ?? "Not in a folder")
                     .navigationBarTitleDisplayMode(.inline)
             }

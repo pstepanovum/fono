@@ -279,7 +279,7 @@ public final class MirrorStore: @unchecked Sendable {
     // MARK: Deleting
 
     /// After a tombstone: remove only what this device wrote (docs/SYNC.md, "Deleting").
-    private func cleanUpAfterDeletion(_ read: CallRead) {
+    func cleanUpAfterDeletion(_ read: CallRead) {
         var mine = ["call.\(device).json", "transcript.\(device).json"]
         if read.own?.audioOwner == device || read.remotes.first?.audioOwner == device {
             mine += ["audio.m4a", "waveform.json"]
@@ -289,7 +289,7 @@ public final class MirrorStore: @unchecked Sendable {
         }
     }
 
-    private func remove(_ url: URL) throws {
+    func remove(_ url: URL) throws {
         var result: Result<Void, Error> = .success(())
         var coordError: NSError?
         NSFileCoordinator().coordinate(writingItemAt: url, options: [.forDeleting], error: &coordError) { actual in
