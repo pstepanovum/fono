@@ -30,3 +30,7 @@ cd src-tauri && cargo test
 open -W -a Fono --args --record-test                       # real 6 s recording through the full path
 npm run install-app                # build, install to /Applications, remove the build copy
 ```
+
+## License
+
+MIT. See [LICENSE](LICENSE).
