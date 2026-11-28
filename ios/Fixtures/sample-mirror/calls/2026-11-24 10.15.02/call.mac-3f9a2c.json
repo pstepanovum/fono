@@ -1,0 +1,44 @@
+{
+  "audioBytes": 14397,
+  "audioOwner": "mac-3f9a2c",
+  "createdAt": "2026-11-24T10:15:02.120544-05:00",
+  "durationSecs": 38.0,
+  "folder": "Clients",
+  "hasAudio": true,
+  "hasVideo": false,
+  "id": "2026-11-24 10.15.02",
+  "origin": "mac-3f9a2c",
+  "pinned": true,
+  "speakers": {
+    "1:0": "Dana Whitfield"
+  },
+  "stamps": {
+    "folder": {
+      "at": "2026-11-24T15:20:00.000Z",
+      "by": "mac-3f9a2c"
+    },
+    "pinned": {
+      "at": "2026-11-24T15:20:00.000Z",
+      "by": "mac-3f9a2c"
+    },
+    "speakers.1:0": {
+      "at": "2026-11-24T15:20:00.000Z",
+      "by": "mac-3f9a2c"
+    },
+    "title": {
+      "at": "2026-11-24T15:20:00.000Z",
+      "by": "mac-3f9a2c"
+    },
+    "transcript": {
+      "at": "2026-11-24T15:21:30.000Z",
+      "by": "mac-3f9a2c"
+    }
+  },
+  "status": "ready",
+  "title": "Pilot pricing with Northwind",
+  "transcript": {
+    "by": "mac-3f9a2c",
+    "sha256": "78a3137272dcc7f5c65ba565ce87d34586f8c26dbacdc102e577cb0efe880b4f",
+    "utterances": 6
+  }
+}

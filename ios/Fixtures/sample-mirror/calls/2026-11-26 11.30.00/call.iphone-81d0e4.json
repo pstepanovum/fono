@@ -1,0 +1,22 @@
+{
+  "audioBytes": 40000,
+  "audioOwner": "iphone-81d0e4",
+  "createdAt": "2026-11-26T11:30:00.000Z",
+  "durationSecs": 95.0,
+  "folder": null,
+  "hasAudio": true,
+  "hasVideo": false,
+  "id": "2026-11-26 11.30.00",
+  "origin": "iphone-81d0e4",
+  "pinned": false,
+  "speakers": {},
+  "stamps": {
+    "title": {
+      "at": "2026-11-26T11:31:40.000Z",
+      "by": "iphone-81d0e4"
+    }
+  },
+  "status": "transcribing",
+  "title": "Hallway chat",
+  "transcript": null
+}

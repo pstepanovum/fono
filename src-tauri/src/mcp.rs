@@ -124,6 +124,12 @@ fn tools() -> Value {
             "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": false }
         },
         {
+            "name": "sync_status",
+            "description": "Whether calls sync with the iPhone through iCloud Drive, and how far along it is: up to date, copying, or waiting for iCloud, when it last synced, and the other devices seen.",
+            "inputSchema": { "type": "object", "properties": {} },
+            "annotations": { "readOnlyHint": true }
+        },
+        {
             "name": "rename_call",
             "description": "Change a call's title, e.g. to the company or topic it was about.",
             "inputSchema": { "type": "object", "required": ["id", "title"], "properties": {
@@ -189,6 +195,24 @@ fn call_tool(name: &str, args: &Value) -> Result<String, String> {
         None => true,
     };
     match name {
+        "sync_status" => {
+            let s = crate::sync::status();
+            if !s.enabled {
+                return Ok("Sync with iCloud is off. The owner can turn it on in Fono's Settings, under iCloud.".into());
+            }
+            let mut lines = vec![format!("Sync with iCloud: {}", s.line)];
+            if let Some(t) = &s.last_synced {
+                lines.push(format!("Last synced: {t}"));
+            }
+            lines.push(format!("Calls in iCloud: {}", s.calls));
+            if s.pending > 0 {
+                lines.push(format!("Files waiting to upload: {}", s.pending));
+            }
+            for d in &s.other_devices {
+                lines.push(format!("Other device: {} (last seen {})", d.name, d.last_seen));
+            }
+            Ok(lines.join("\n"))
+        }
         "list_folders" => {
             let calls = store::list().map_err(|e| e.to_string())?;
             let folders = store::folders();
@@ -415,7 +439,7 @@ mod tests {
         assert_eq!(init["result"]["serverInfo"]["name"], "fono");
         assert!(handle(&json!({"jsonrpc":"2.0","method":"notifications/initialized"})).is_none());
         let tools = handle(&json!({"jsonrpc":"2.0","id":2,"method":"tools/list"})).unwrap();
-        assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 12);
+        assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 13);
         let bad = handle(&json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_transcript","arguments":{"id":"../etc"}}})).unwrap();
         assert_eq!(bad["result"]["isError"], true);
     }

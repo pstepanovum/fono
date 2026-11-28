@@ -1,0 +1,32 @@
+{
+  "description": "Same millisecond: the greater device id as a string wins (mac- > iphone-).",
+  "local": {
+    "folder": {
+      "value": "Business",
+      "stamp": {
+        "at": "2026-11-20T10:05:00.000Z",
+        "by": "iphone-bbbbbb"
+      }
+    }
+  },
+  "remotes": [
+    {
+      "folder": {
+        "value": "Personal",
+        "stamp": {
+          "at": "2026-11-20T10:05:00.000Z",
+          "by": "mac-aaaaaa"
+        }
+      }
+    }
+  ],
+  "expected": {
+    "folder": {
+      "value": "Personal",
+      "stamp": {
+        "at": "2026-11-20T10:05:00.000Z",
+        "by": "mac-aaaaaa"
+      }
+    }
+  }
+}

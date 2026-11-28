@@ -97,11 +97,24 @@ pub struct Settings {
     /// The bubble's size: s, m or l.
     #[serde(default)]
     pub video_bubble: Option<String>,
+    /// Mirror calls to the Fono folder in iCloud Drive so the iPhone app sees them (docs/SYNC.md).
+    #[serde(default)]
+    pub sync_enabled: bool,
+    /// This Mac's sync device id, e.g. "mac-3f9a2c"; made the first time sync is turned on.
+    #[serde(default)]
+    pub sync_device: Option<String>,
+    /// Transcribe calls recorded on the iPhone here when the phone could not.
+    #[serde(default = "yes")]
+    pub sync_transcribe_iphone: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { name: account_first_name().unwrap_or_else(|| "Me".into()), language: "en".into(), microphone: None, room_speakers: false, launch_at_login: false, record_video: false, video_window: None, video_camera: None, video_corner: None, video_bubble: None }
+        Self { name: account_first_name().unwrap_or_else(|| "Me".into()), language: "en".into(), microphone: None, room_speakers: false, launch_at_login: false, record_video: false, video_window: None, video_camera: None, video_corner: None, video_bubble: None, sync_enabled: false, sync_device: None, sync_transcribe_iphone: true }
     }
 }
 
@@ -122,6 +135,10 @@ pub fn root() -> Result<PathBuf> {
 
 /// Moves calls saved by the first version (in ~/Documents/Fono) to the new folder.
 pub fn migrate_from_documents() -> Result<()> {
+    // A scratch home must never pull the real ~/Documents/Fono into it.
+    if std::env::var_os("FONO_HOME").is_some_and(|h| !h.is_empty()) {
+        return Ok(());
+    }
     let Some(old) = dirs::document_dir().map(|d| d.join("Fono")) else { return Ok(()) };
     if !old.is_dir() {
         return Ok(());
@@ -148,7 +165,7 @@ pub fn new_call() -> Result<Call> {
     let now = Local::now();
     let mut id = now.format("%Y-%m-%d %H.%M.%S").to_string();
     let mut n = 2;
-    while root()?.join(&id).exists() {
+    while root()?.join(&id).exists() || crate::sync::mirror_has_call(&id) {
         id = format!("{} ({n})", now.format("%Y-%m-%d %H.%M.%S"));
         n += 1;
     }
@@ -219,8 +236,26 @@ pub fn audio_path(id: &str) -> Result<PathBuf> {
     Ok(folder(id)?.join("audio.flac"))
 }
 
-/// Moves a call's folder to the Trash, so a deletion can be undone from Finder.
+/// Moves a call's folder to the Trash, so a deletion can be undone from Finder. With sync on, the
+/// other devices are told first (a tombstone in the iCloud folder).
 pub fn trash(id: &str) -> Result<()> {
+    crate::sync::local_delete(id);
+    trash_folder(id)
+}
+
+/// The Trash move alone, for a deletion that came from another device.
+#[cfg(test)]
+pub fn trash_folder(id: &str) -> Result<()> {
+    // Tests keep their own "Trash" so nothing lands in the owner's.
+    let bin = config_dir().join("Trash");
+    std::fs::create_dir_all(&bin)?;
+    std::fs::rename(folder(id)?, bin.join(id))?;
+    Ok(())
+}
+
+/// The Trash move alone, for a deletion that came from another device.
+#[cfg(not(test))]
+pub fn trash_folder(id: &str) -> Result<()> {
     use trash::macos::{DeleteMethod, TrashContextExtMacos};
     // NSFileManager directly: the default goes through Finder by AppleScript, which needs an extra
     // permission and fails on files iCloud has moved off the Mac.
@@ -238,7 +273,7 @@ pub fn recover_interrupted() -> Result<()> {
                 c.status = Status::Failed;
                 c.error = Some("The app closed before this recording was saved.".into());
             })?;
-        } else if call.status == Status::Transcribing {
+        } else if call.status == Status::Transcribing && !crate::sync::awaits_remote_transcript(&call.id) {
             update(&call.id, |c| {
                 c.status = Status::Failed;
                 c.error = Some("Transcription was interrupted. Try again.".into());
@@ -282,8 +317,26 @@ pub fn delete_api_key() -> Result<()> {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Tests give each thread its own home (two homes in one test simulate two devices).
+    pub static TEST_HOME: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
 /// Where settings live; the same folder Tauri uses for the app, so the MCP server reads the same name and language.
+/// `FONO_HOME` moves it (and so the call library) to a scratch folder for testing; tests never use
+/// the real library even without it.
 pub fn config_dir() -> PathBuf {
+    #[cfg(test)]
+    if let Some(home) = TEST_HOME.with(|h| h.borrow().clone()) {
+        return home;
+    }
+    if let Some(home) = std::env::var_os("FONO_HOME").filter(|h| !h.is_empty()) {
+        return PathBuf::from(home);
+    }
+    if cfg!(test) {
+        return std::env::temp_dir().join(format!("fono-test-home-{}", std::process::id()));
+    }
     dirs::config_dir().unwrap_or_else(std::env::temp_dir).join("dev.pstepanov.fono")
 }
 
@@ -447,6 +500,16 @@ pub fn folders() -> Vec<String> {
         }
     }
     names
+}
+
+/// The folder list exactly as arranged (folders.json), without the implicit ones.
+pub fn saved_folders() -> Vec<String> {
+    std::fs::read(config_dir().join("folders.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+/// Replaces the arranged folder list (a newer list from another device).
+pub fn replace_folders(names: &[String]) -> Result<()> {
+    save_folders(names)
 }
 
 fn save_folders(names: &[String]) -> Result<()> {

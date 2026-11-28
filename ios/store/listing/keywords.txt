@@ -1,0 +1,1 @@
+recorder,transcript,meeting,voice memo,speaker,transcribe,audio,interview,dictation,minutes,mac,sync

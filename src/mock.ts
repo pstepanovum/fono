@@ -87,6 +87,19 @@ export async function invoke(cmd: string, _args?: unknown): Promise<unknown> {
         claudeCode: { installed: true, connected: true, stale: false },
         claudeDesktop: { installed: true, connected: false, stale: false },
       };
+    case "sync_status":
+      return {
+        enabled: true,
+        state: "ok",
+        line: "Up to date",
+        lastSynced: new Date(Date.now() - 90_000).toISOString(),
+        pending: 0,
+        calls: 15,
+        device: "mac-3f9a2c",
+        folder: "~/Library/Mobile Documents/com~apple~CloudDocs/Fono",
+        otherDevices: [{ device: "iphone-81d0e4", name: "Pavel's iPhone", lastSeen: new Date(Date.now() - 300_000).toISOString() }],
+        transcribeIphone: true,
+      };
     case "waveform": {
       const bins = (_args as { bins: number }).bins;
       const mic = Array.from({ length: bins }, (_, i) => (Math.floor(i / 18) % 3 === 0 ? 0.25 + Math.abs(Math.sin(i * 0.7)) * 0.5 : 0.02));

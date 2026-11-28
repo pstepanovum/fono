@@ -1,0 +1,53 @@
+{
+  "description": "An older device file arrives late and changes nothing.",
+  "local": {
+    "title": {
+      "value": "Newest",
+      "stamp": {
+        "at": "2026-11-20T10:06:00.000Z",
+        "by": "mac-aaaaaa"
+      }
+    },
+    "folder": {
+      "value": "Business",
+      "stamp": {
+        "at": "2026-11-20T10:06:00.000Z",
+        "by": "mac-aaaaaa"
+      }
+    }
+  },
+  "remotes": [
+    {
+      "title": {
+        "value": "Stale",
+        "stamp": {
+          "at": "2026-11-20T10:00:00.000Z",
+          "by": "iphone-bbbbbb"
+        }
+      },
+      "folder": {
+        "value": null,
+        "stamp": {
+          "at": "2026-11-20T10:00:00.000Z",
+          "by": "iphone-bbbbbb"
+        }
+      }
+    }
+  ],
+  "expected": {
+    "title": {
+      "value": "Newest",
+      "stamp": {
+        "at": "2026-11-20T10:06:00.000Z",
+        "by": "mac-aaaaaa"
+      }
+    },
+    "folder": {
+      "value": "Business",
+      "stamp": {
+        "at": "2026-11-20T10:06:00.000Z",
+        "by": "mac-aaaaaa"
+      }
+    }
+  }
+}

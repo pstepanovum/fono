@@ -22,6 +22,10 @@ fn main() {
         fono_lib::record_test_cli();
         return;
     }
+    if let Some(i) = args.iter().position(|a| a == "--sync") {
+        fono_lib::sync_cli(args.get(i + 1).map(String::as_str).unwrap_or("pass"));
+        return;
+    }
     if std::env::args().any(|arg| arg == "--check") {
         fono_lib::check_cli();
         return;

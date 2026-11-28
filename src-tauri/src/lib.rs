@@ -8,6 +8,8 @@ mod transcribe;
 mod video;
 pub mod mcp;
 mod store;
+mod sync;
+mod sync_merge;
 mod systap;
 
 use std::path::PathBuf;
@@ -53,6 +55,7 @@ fn config_dir(_app: &AppHandle) -> PathBuf {
 
 fn changed(app: &AppHandle) {
     let _ = app.emit("calls-changed", ());
+    sync::trigger();
 }
 
 fn recording_changed(app: &AppHandle, active: bool) {
@@ -90,7 +93,42 @@ fn overview(app: AppHandle, state: tauri::State<AppState>) -> CmdResult<Overview
 
 #[tauri::command]
 fn save_settings(app: AppHandle, settings: Settings) -> CmdResult<()> {
+    // The sync switches have their own commands; a save from the window never changes them.
+    let current = store::load_settings(&config_dir(&app));
+    let settings = Settings { sync_enabled: current.sync_enabled, sync_device: current.sync_device, sync_transcribe_iphone: current.sync_transcribe_iphone, ..settings };
     store::save_settings(&config_dir(&app), &settings).map_err(err)
+}
+
+#[tauri::command]
+fn sync_status() -> sync::SyncStatus {
+    sync::status()
+}
+
+/// Turns Sync with iCloud on (checking iCloud Drive first) or off.
+#[tauri::command]
+async fn set_sync_enabled(app: AppHandle, enabled: bool) -> CmdResult<sync::SyncStatus> {
+    let status = tauri::async_runtime::spawn_blocking(move || sync::set_enabled(enabled)).await.map_err(err)?.map_err(|e| format!("{e:#}"))?;
+    let _ = app.emit("sync-status", &status);
+    Ok(status)
+}
+
+#[tauri::command]
+fn set_sync_transcribe(enabled: bool) -> CmdResult<()> {
+    sync::set_transcribe_iphone(enabled).map_err(err)
+}
+
+/// Deletes Fono's folder from iCloud Drive and turns sync off; the calls on this Mac stay.
+#[tauri::command]
+async fn remove_icloud_copy(app: AppHandle) -> CmdResult<sync::SyncStatus> {
+    tauri::async_runtime::spawn_blocking(sync::remove_icloud_copy).await.map_err(err)?.map_err(|e| format!("{e:#}"))?;
+    let status = sync::status();
+    let _ = app.emit("sync-status", &status);
+    Ok(status)
+}
+
+#[tauri::command]
+fn sync_now() {
+    sync::trigger();
 }
 
 #[tauri::command]
@@ -715,6 +753,28 @@ pub fn repair_cli(id: &str, factor: f64) {
     println!("{json}");
 }
 
+/// `Fono --sync [on|off|pass|status]`: one sync pass with no window, for testing against
+/// `FONO_HOME` and `FONO_MIRROR` while the installed Fono keeps running. `on` and `off` switch
+/// sync first. Prints the status and what the pass did; it does not transcribe.
+pub fn sync_cli(action: &str) {
+    let report = (|| -> anyhow::Result<serde_json::Value> {
+        match action {
+            "on" => drop(sync::set_enabled(true)?),
+            "off" => drop(sync::set_enabled(false)?),
+            "status" => return Ok(serde_json::to_value(sync::status())?),
+            _ => {}
+        }
+        let outcome = sync::pass(&|_| {})?;
+        Ok(serde_json::json!({
+            "status": sync::status(),
+            "changed": outcome.changed,
+            "transcribe": outcome.transcribe,
+        }))
+    })()
+    .unwrap_or_else(|e| serde_json::json!({ "error": format!("{e:#}") }));
+    println!("{}", serde_json::to_string_pretty(&report).unwrap_or_default());
+}
+
 pub fn transcribe_cli(target: &str) {
     let report = (|| -> anyhow::Result<serde_json::Value> {
         let id = if target == "latest" {
@@ -764,6 +824,24 @@ pub fn run() {
             let _ = store::migrate_from_documents();
             let _ = store::recover_interrupted();
             let _ = app.global_shortcut().register(shortcut);
+
+            // Sync with iCloud runs on its own thread; it tells the window what it changed.
+            let status_app = app.handle().clone();
+            let outcome_app = app.handle().clone();
+            sync::start_worker(
+                move |status| {
+                    let _ = status_app.emit("sync-status", status);
+                },
+                move |outcome| {
+                    if outcome.changed {
+                        let _ = outcome_app.emit("calls-changed", ());
+                    }
+                    for id in outcome.transcribe {
+                        let app = outcome_app.clone();
+                        std::thread::spawn(move || transcribe_now(&app, &id));
+                    }
+                },
+            );
 
             let handle = app.handle();
             let toggle_item = MenuItem::with_id(handle, "toggle", "Start recording", true, Some("Alt+Cmd+R"))?;
@@ -846,7 +924,12 @@ pub fn run() {
             mcp_status,
             switch_microphone,
             mcp_connect,
-            open_privacy
+            open_privacy,
+            sync_status,
+            set_sync_enabled,
+            set_sync_transcribe,
+            remove_icloud_copy,
+            sync_now
         ])
         .build(tauri::generate_context!())
         .expect("error while building Fono")

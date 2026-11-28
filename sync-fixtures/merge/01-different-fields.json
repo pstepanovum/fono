@@ -1,0 +1,53 @@
+{
+  "description": "The Mac renames the call while the iPhone pins it: both edits survive.",
+  "local": {
+    "title": {
+      "value": "Acme pricing",
+      "stamp": {
+        "at": "2026-11-20T10:05:00.000Z",
+        "by": "mac-aaaaaa"
+      }
+    },
+    "pinned": {
+      "value": false,
+      "stamp": {
+        "at": "2026-11-20T10:00:00.000Z",
+        "by": "mac-aaaaaa"
+      }
+    }
+  },
+  "remotes": [
+    {
+      "title": {
+        "value": "Call",
+        "stamp": {
+          "at": "2026-11-20T10:00:00.000Z",
+          "by": "mac-aaaaaa"
+        }
+      },
+      "pinned": {
+        "value": true,
+        "stamp": {
+          "at": "2026-11-20T10:06:00.000Z",
+          "by": "iphone-bbbbbb"
+        }
+      }
+    }
+  ],
+  "expected": {
+    "title": {
+      "value": "Acme pricing",
+      "stamp": {
+        "at": "2026-11-20T10:05:00.000Z",
+        "by": "mac-aaaaaa"
+      }
+    },
+    "pinned": {
+      "value": true,
+      "stamp": {
+        "at": "2026-11-20T10:06:00.000Z",
+        "by": "iphone-bbbbbb"
+      }
+    }
+  }
+}

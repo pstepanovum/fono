@@ -1,0 +1,23 @@
+[
+  {
+    "channel": 1,
+    "end": 4.0,
+    "speaker": 0,
+    "start": 0.0,
+    "text": "So the coffee place on the corner closes at six now."
+  },
+  {
+    "channel": 1,
+    "end": 9.5,
+    "speaker": 1,
+    "start": 4.3,
+    "text": "Then we meet at five. I will bring the sketches for the shelf."
+  },
+  {
+    "channel": 1,
+    "end": 13.0,
+    "speaker": 0,
+    "start": 9.8,
+    "text": "Good. And the wood order goes in tomorrow."
+  }
+]
