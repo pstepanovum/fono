@@ -1,0 +1,21 @@
+Fono keeps your conversations. Record a meeting or an interview on your iPhone, get a transcript with each speaker on their own line, and find any call later by what was said.
+
+RECORD IN ONE TAP
+Start a recording from the app, a Home Screen widget or Control Center. Fono keeps recording in the background, with a Live Activity showing the time.
+
+TRANSCRIPTS WITH SPEAKERS
+Each voice gets its own line. Rename speakers once and the names stay with the call. Transcripts use your own Deepgram key, or Fono for Mac transcribes the call when it syncs.
+
+YOUR MAC AND IPHONE, TOGETHER
+Calls recorded on Fono for Mac show up on your iPhone, and recordings from your iPhone show up on your Mac. Sync runs through your own iCloud Drive folder, so your calls stay in your account.
+
+ORGANIZE AND FIND
+Rename calls, sort them into folders, pin the ones that matter and search every transcript.
+
+LISTEN WHEN YOU NEED IT
+Audio downloads only when you press play, so your iPhone stays light. Keep everything offline with one switch if you prefer.
+
+PRIVATE BY DEFAULT
+No account and no Fono server. Your transcription key stays in your iPhone's Keychain and is never copied to iCloud.
+
+Always follow the recording laws where you live and ask before you record someone.

@@ -1,0 +1,5 @@
+Name: Fono: Call Notes
+Subtitle: Record, transcribe, search
+Primary category: Productivity
+Secondary category: Business
+Copyright: 2026 Pavel Stepanov
