@@ -723,7 +723,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = dev.pstepanov.fono.ios;
 				PRODUCT_NAME = Fono;
 				SDKROOT = iphoneos;
-				TARGETED_DEVICE_FAMILY = "1,2";
+				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Release;
 		};
@@ -742,7 +742,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = dev.pstepanov.fono.ios.widgets;
 				PRODUCT_NAME = FonoWidgets;
 				SDKROOT = iphoneos;
-				TARGETED_DEVICE_FAMILY = "1,2";
+				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Debug;
 		};
@@ -857,7 +857,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = dev.pstepanov.fono.ios.widgets;
 				PRODUCT_NAME = FonoWidgets;
 				SDKROOT = iphoneos;
-				TARGETED_DEVICE_FAMILY = "1,2";
+				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Release;
 		};
@@ -877,7 +877,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = dev.pstepanov.fono.ios;
 				PRODUCT_NAME = Fono;
 				SDKROOT = iphoneos;
-				TARGETED_DEVICE_FAMILY = "1,2";
+				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Debug;
 		};
