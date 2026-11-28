@@ -2,9 +2,10 @@
 //! instead of having transcripts pasted in. Started as `Fono --mcp` by the
 //! agent; it opens no window and reads the same folders the app writes.
 //!
-//! The server reads and renames calls, and can import an audio or video file
-//! and transcribe it. It cannot record, delete, or send anything anywhere except
-//! the audio itself to Deepgram for transcription, as the app does.
+//! The server reads and renames calls, merges them, and can import an audio or
+//! video file and transcribe it. It cannot record or delete (a merge moves the
+//! originals to the Trash, where they can be restored), and sends nothing
+//! anywhere except the audio itself to Deepgram for transcription, as the app does.
 
 use std::io::{BufRead, Write};
 
@@ -19,7 +20,8 @@ others start as Speaker 1, 2, and so on until renamed. When the transcript makes
 offer to name them with rename_speaker. To transcribe a recording made elsewhere (an mp3, m4a, wav, \
 mp4 or mov on this Mac, e.g. audio you extracted), call import_audio with its absolute path: it becomes a call \
 in Fono and the transcript comes back with speakers; everyone in an imported file starts as Speaker 1, 2, \
-so ask the owner who is who if it is not clear. These are private conversations: summarise or quote them for the owner, \
+so ask the owner who is who if it is not clear. When one meeting was recorded as two or more calls, \
+merge_calls joins them into one (audio end to end, transcripts kept, nothing transcribed again). These are private conversations: summarise or quote them for the owner, \
 and do not paste them anywhere else unless asked.";
 
 fn tools() -> Value {
@@ -111,6 +113,15 @@ fn tools() -> Value {
                 "into": { "type": "string", "description": "The speaker they really are, as the transcript shows them now." }
             }},
             "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true }
+        },
+        {
+            "name": "merge_calls",
+            "description": "Join two or more calls into one, e.g. a meeting recorded in parts. The audio is laid end to end in date order and the transcripts follow with their times moved along; nothing is transcribed again. The merged call keeps the earliest call's id and date. The originals move to the Trash. Other people are numbered on from the earlier calls (Speaker 1 in the second part becomes e.g. Speaker 6), so ask the owner who is who, then use merge_speakers and rename_speaker.",
+            "inputSchema": { "type": "object", "required": ["ids"], "properties": {
+                "ids": { "type": "array", "minItems": 2, "items": { "type": "string" }, "description": "The call ids to join, in any order." },
+                "title": { "type": "string", "description": "A title for the merged call; defaults to the earliest call's." }
+            }},
+            "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": false }
         },
         {
             "name": "rename_call",
@@ -306,6 +317,26 @@ fn call_tool(name: &str, args: &Value) -> Result<String, String> {
             store::merge_speakers(&id, &from, &into).map_err(|e| e.to_string())?;
             Ok(format!("{from_name} is now part of {into_name}."))
         }
+        "merge_calls" => {
+            let ids: Vec<String> = args
+                .get("ids")
+                .and_then(Value::as_array)
+                .ok_or("Missing \"ids\".")?
+                .iter()
+                .filter_map(Value::as_str)
+                .map(|id| resolve(id))
+                .collect::<Result<_, _>>()?;
+            let title = args.get("title").and_then(Value::as_str);
+            let call = crate::merge::merge(&ids, title).map_err(|e| format!("{e:#}"))?;
+            let speakers = format::speakers(&call, &store::transcript(&call.id), &me).into_iter().map(|(_, n)| n).collect::<Vec<_>>().join(", ");
+            Ok(format!(
+                "Merged {} calls into \"{}\" (id: {}, {}). The originals are in the Trash.\nspeakers: {speakers}",
+                ids.len(),
+                call.title,
+                call.id,
+                format::duration(call.duration_secs)
+            ))
+        }
         "rename_call" => {
             let id = resolve(&text("id")?)?;
             let title = text("title")?.trim().to_string();
@@ -384,7 +415,7 @@ mod tests {
         assert_eq!(init["result"]["serverInfo"]["name"], "fono");
         assert!(handle(&json!({"jsonrpc":"2.0","method":"notifications/initialized"})).is_none());
         let tools = handle(&json!({"jsonrpc":"2.0","id":2,"method":"tools/list"})).unwrap();
-        assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 11);
+        assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 12);
         let bad = handle(&json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_transcript","arguments":{"id":"../etc"}}})).unwrap();
         assert_eq!(bad["result"]["isError"], true);
     }

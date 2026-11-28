@@ -3,6 +3,7 @@ mod deepgram;
 mod format;
 mod importer;
 mod integrations;
+mod merge;
 mod transcribe;
 mod video;
 pub mod mcp;
@@ -422,6 +423,17 @@ fn merge_speakers(app: AppHandle, id: String, from: String, into: String) -> Cmd
     Ok(call)
 }
 
+/// Joins calls into one (see merge.rs); returns the merged call, which keeps the earliest one's id.
+#[tauri::command]
+fn merge_calls(app: AppHandle, state: tauri::State<AppState>, ids: Vec<String>, title: Option<String>) -> CmdResult<Call> {
+    if state.active.lock().unwrap().as_ref().is_some_and(|a| ids.contains(&a.call_id)) {
+        return Err("Stop the recording before merging it".into());
+    }
+    let call = merge::merge(&ids, title.as_deref()).map_err(err)?;
+    changed(&app);
+    Ok(call)
+}
+
 /// The listening copy's bytes, made on first use. Sent over IPC as raw bytes and played from a
 /// blob URL: the file-URL route (asset protocol) did not play audio in the window.
 #[tauri::command]
@@ -809,6 +821,7 @@ pub fn run() {
             rename_call,
             rename_speaker,
             merge_speakers,
+            merge_calls,
             list_folders,
             add_folder,
             rename_folder,

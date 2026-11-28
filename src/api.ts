@@ -115,6 +115,8 @@ export const api = {
   setCallFolder: (id: string, folder: string | null) => invoke<Call>("set_call_folder", { id, folder }),
   pinCall: (id: string, pinned: boolean) => invoke<Call>("pin_call", { id, pinned }),
   mergeSpeakers: (id: string, from: string, into: string) => invoke<Call>("merge_speakers", { id, from, into }),
+  /** Joins calls into one; the result keeps the earliest call's id, and the originals go to the Trash. */
+  mergeCalls: (ids: string[], title?: string) => invoke<Call>("merge_calls", { ids, title: title ?? null }),
   /** A blob URL the window can play: the mono listening copy, made on first use. Revoke it when done. */
   playbackUrl: async (id: string) => {
     if (!inTauri) return "";

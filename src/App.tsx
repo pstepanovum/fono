@@ -371,6 +371,7 @@ export default function App() {
                 hasKey={overview.hasKey}
                 say={say}
                 onGone={goHome}
+                onOpen={(id) => setView({ kind: "call", id })}
                 onSettings={goSettings}
               />
             </div>
@@ -575,9 +576,10 @@ function CallView(props: {
   hasKey: boolean;
   say: Say;
   onGone: () => void;
+  onOpen: (id: string) => void;
   onSettings: () => void;
 }) {
-  const { id, me, live, revision, query, hasKey, say, onGone, onSettings } = props;
+  const { id, me, live, revision, query, hasKey, say, onGone, onOpen, onSettings } = props;
   const [call, setCall] = useState<CallDetail | null>(null);
   const [title, setTitle] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
@@ -697,6 +699,7 @@ function CallView(props: {
             </button>
           ) : null}
           <span className="spacer" />
+          <CallMergePicker call={call} say={say} onMerged={onOpen} disabled={busy} />
           <CallFolderPicker call={call} say={say} />
           <button
             className={`btn ghost icon ${call.pinned ? "pinned" : ""}`}
@@ -1497,6 +1500,72 @@ function FolderBar(props: {
           </button>
         </div>
       ) : null}
+    </div>
+  );
+}
+
+/** Joins this call with another one (a meeting recorded in parts), after a confirmation. */
+function CallMergePicker({ call, say, onMerged, disabled }: { call: Call; say: Say; onMerged: (id: string) => void; disabled: boolean }) {
+  const [others, setOthers] = useState<Call[]>([]);
+  const [pick, setPick] = useState<Call | null>(null);
+  const [working, setWorking] = useState(false);
+  const load = useCallback(() => {
+    api
+      .list()
+      .then((all) => setOthers(all.filter((c) => c.id !== call.id && c.status === "ready" && !c.video).slice(0, 40)))
+      .catch(() => {});
+  }, [call.id]);
+  useEffect(load, [load]);
+
+  const merge = async () => {
+    if (!pick) return;
+    setWorking(true);
+    try {
+      const merged = await api.mergeCalls([call.id, pick.id]);
+      say("Merged. The originals are in the Trash");
+      setPick(null);
+      onMerged(merged.id);
+    } catch (e) {
+      say(String(e), "bad");
+    } finally {
+      setWorking(false);
+    }
+  };
+
+  if (pick)
+    return (
+      <div className="merge-confirm">
+        <span>
+          Merge with <b>{pick.title}</b>?
+        </span>
+        <button className="btn primary" onClick={merge} disabled={working}>
+          {working ? <CircleNotch size={15} className="spin" /> : <ArrowsMerge size={15} />} Merge
+        </button>
+        <button className="btn ghost" onClick={() => setPick(null)} disabled={working}>
+          Cancel
+        </button>
+      </div>
+    );
+
+  if (call.video || call.status !== "ready" || others.length === 0) return null;
+
+  return (
+    <div className="call-folder">
+      <ArrowsMerge size={15} className="call-folder-icon" />
+      <select
+        value=""
+        onMouseDown={load}
+        disabled={disabled}
+        onChange={(e) => setPick(others.find((c) => c.id === e.target.value) ?? null)}
+        title="Merge with another call"
+      >
+        <option value="">Merge with…</option>
+        {others.map((c) => (
+          <option key={c.id} value={c.id}>
+            {c.title} · {when(c.createdAt)}
+          </option>
+        ))}
+      </select>
     </div>
   );
 }

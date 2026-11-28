@@ -1698,6 +1698,24 @@ a:hover {
   display: flex;
 }
 
+.call-folder select {
+  max-width: 220px;
+}
+
+.merge-confirm {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.merge-confirm span {
+  overflow: hidden;
+  max-width: 260px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 .call-folder-icon {
   position: absolute;
   top: 50%;
